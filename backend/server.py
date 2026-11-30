@@ -514,7 +514,16 @@ def _parse_session_urls(url: str | None, urls: list[str] | None) -> list[str]:
 
 @app.post("/sessions")
 def create_session(body: SessionIn):
-    sources = body.sources or [SourceIn(url=body.url, file_path=body.file_path)]
+    if body.sources:
+        sources = body.sources
+    else:
+        clean_urls = _parse_session_urls(body.url, body.urls)
+        if bool(clean_urls) == bool(body.file_path):
+            raise HTTPException(400, "Isi salah satu: link video atau file lokal")
+        sources = (
+            [SourceIn(url=url) for url in clean_urls]
+            if clean_urls else [SourceIn(file_path=body.file_path)]
+        )
     if not sources or len(sources) > 10:
         raise HTTPException(400, "Jumlah sumber video harus 1 sampai 10")
     for source in sources:
@@ -545,18 +554,13 @@ def create_session(body: SessionIn):
         raise HTTPException(400, "bahasa terjemahan subtitle tidak dikenal")
     if body.clip_count is not None and not 1 <= body.clip_count <= 10:
         raise HTTPException(400, "Jumlah klip 1 sampai 10")
-    payload = body.model_dump()
-    if clean_urls:
-        payload["url"] = clean_urls[0]
-        payload["urls"] = clean_urls if len(clean_urls) > 1 else []
-    else:
-        payload["urls"] = []
     try:
         params = body.model_dump()
         params["sources"] = [
             {"url": s.url.strip() if s.url else None, "file_path": s.file_path}
             for s in sources
         ]
+        params["urls"] = [s.url.strip() for s in sources if s.url]
         return pipeline.create_session(params)
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e)) from None
