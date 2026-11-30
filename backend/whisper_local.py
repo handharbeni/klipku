@@ -30,6 +30,8 @@ _model_lock = threading.Lock()
 
 
 def model_dir(name) -> Path:
+    if name not in MODELS:
+        raise ValueError("model tidak dikenal")
     return ROOT / f"whisper-{name}"
 
 
@@ -101,10 +103,15 @@ def _download(name):
 
 
 def delete(name):
+    if name not in MODELS:
+        raise ValueError("model tidak dikenal")
+    target = model_dir(name).resolve()
+    if target.parent != ROOT.resolve():
+        raise ValueError("path model tidak valid")
     with _model_lock:
         if _model["name"] == name:
             _model["name"], _model["obj"] = None, None
-    shutil.rmtree(model_dir(name), ignore_errors=True)
+    shutil.rmtree(target, ignore_errors=True)
     _dl.pop(name, None)
 
 

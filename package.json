@@ -1,9 +1,10 @@
 {
   "name": "klipku",
   "productName": "Klipku",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "description": "Klipku - ubah video panjang jadi klip pendek otomatis dengan AI (gratis)",
   "main": "electron/main.js",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
