@@ -164,7 +164,7 @@ function updateMultilinkUi() {
   const links = parseUrlLines();
   const badge = $('multilink-badge');
   if (badge) {
-    const multi = links.length > 1 && !filePath;
+    const multi = links.length > 1 && filePaths.length === 0;
     badge.classList.toggle('hidden', !multi);
     if (multi) {
       badge.textContent = links.length > 10
@@ -192,7 +192,7 @@ function setFiles(paths) {
         el('span', { class: 'file-name', title: p }, name)),
       el('button', { class: 'ghost sm', type: 'button', onclick: () => setFiles(filePaths.filter((_, n) => n !== i)), 'aria-label': `Hapus ${name}` }, 'Hapus')));
   });
-  updateMoreSummary();
+  updateMultilinkUi();
   updateRunButton();
 }
 $('pick').onclick = async () => {
@@ -201,8 +201,7 @@ $('pick').onclick = async () => {
   if (paths.length) setFiles([...filePaths, ...paths]);
 };
 $('url').addEventListener('input', () => {
-  updateMoreSummary();
-  else updateMultilinkUi();
+  updateMultilinkUi();
   updateRunButton();
 });
 const drop = $('drop');
@@ -257,7 +256,7 @@ function updateMoreSummary() {
   const label = d.includes('-') ? `${d.replace('-', '–')} dtk` : `${d} dtk`;
   const multiSource = sourceList().length > 1;
   const links = parseUrlLines();
-  const multi = links.length > 1 && !filePath;
+  const multi = links.length > 1 && filePaths.length === 0;
   const compile = manualCompileMode || multiSource;
   $('compile-mode').checked = compile;
   $('compile-mode').disabled = multiSource || multi;
