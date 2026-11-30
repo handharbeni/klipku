@@ -53,7 +53,7 @@ def group_words(words, max_words):
 
 def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=None, positions=None,
               subtitles=True, title=None, title_y=0.10, watermark_text="", watermark_pos="tr",
-              watermark_opacity=0.85, segments=None):
+              watermark_opacity=0.85, segments=None, promo_text=""):
     """words: transkrip penuh [{t,s,e}]. Kembalikan teks file ASS untuk satu klip.
 
     positions: [(s, e, y)] posisi vertikal caption (0..1) per rentang waktu klip.
@@ -97,6 +97,9 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
     a = f"{round((1 - max(0.05, min(1.0, watermark_opacity))) * 255):02X}"
     wm_style = (f"Style: WM,Poppins SemiBold,{max(14, round(44 * scale))},&H{a}FFFFFF,&H{a}FFFFFF,&H{a}000000,"
                 f"&H{a}000000,0,0,0,0,100,100,0,0,1,{max(1, round(3 * scale))},0,7,0,0,0,1\n")
+    promo_style = (f"Style: Promo,Poppins SemiBold,{max(16, round(38 * scale))},&H00FFFFFF,&H00FFFFFF,"
+                   f"&HCC000000,&HCC000000,0,0,0,0,100,100,0,0,3,{max(1, round(2 * scale))},0,2,"
+                   f"{round(width * 0.06)},{round(width * 0.06)},{round(height * 0.11)},1\n")
 
     head = (
         "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
@@ -106,7 +109,7 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding\n"
         + cap_style
-        + title_style + wm_style + "\n"
+        + title_style + wm_style + promo_style + "\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
@@ -121,6 +124,9 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
         y = m if an in (7, 9) else height - m
         lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time(total_dur + 1)},WM,,0,0,0,,"
                      f"{{\\an{an}\\pos({x},{y})}}{clean(watermark_text)}")
+    if promo_text and promo_text.strip():
+        promo = "\\N".join(clean(line.strip()) for line in promo_text.splitlines() if line.strip())
+        lines.append(f"Dialogue: 3,{ass_time(0)},{ass_time(total_dur + 1)},Promo,,0,0,0,,{promo}")
     if subtitles:
         offset = 0.0
         max_w = max(1, int(st["words_per_line"] or 3))

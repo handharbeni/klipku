@@ -113,10 +113,10 @@ ipcMain.handle('shell:openExternal', (_e, url) => {
 });
 ipcMain.handle('dialog:pickVideo', async () => {
   const r = await dialog.showOpenDialog({
-    properties: ['openFile'],
+    properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi'] }],
   });
-  return r.canceled ? null : r.filePaths[0];
+  return r.canceled ? [] : r.filePaths;
 });
 ipcMain.handle('dialog:pickImage', async () => {
   const r = await dialog.showOpenDialog({

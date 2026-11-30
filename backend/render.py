@@ -326,7 +326,8 @@ def render_clip(src: Path, src_w, src_h, clip: dict, words, out_path: Path, work
 
     subs = bool(clip.get("subtitle_on", 1))
     title = clip.get("hook_title") if clip.get("title_overlay") else None
-    if subs or title or wm_text:
+    promo_text = (clip.get("promo_text") or "").strip()
+    if subs or title or wm_text or promo_text:
         # judul: Gaming di atas panel facecam, format lain 10% dari atas
         title_y = 0.06 if fmt == "gaming916" else 0.10
         ass = work / f"clip_{clip['id']}.ass"
@@ -336,7 +337,7 @@ def render_clip(src: Path, src_w, src_h, clip: dict, words, out_path: Path, work
                       subtitles=subs, title=title, title_y=title_y,
                       watermark_text=wm_text, watermark_pos=wm.get("position", "tr"),
                       watermark_opacity=float(wm.get("opacity", 0.85)),
-                      segments=segs),
+                      segments=segs, promo_text=promo_text),
             encoding="utf-8",
         )
         # ffmpeg dijalankan dengan cwd=work, jadi ASS & fontsdir dirujuk relatif:

@@ -294,9 +294,15 @@ def test_key(provider: str):
 
 # ---------- sesi & klip ----------
 
+class SourceIn(BaseModel):
+    url: str | None = None
+    file_path: str | None = None
+
+
 class SessionIn(BaseModel):
     url: str | None = None
     file_path: str | None = None
+    sources: list[SourceIn] | None = None
     provider: str | None = None
     model: str | None = None
     clip_count: int | None = None
@@ -310,6 +316,9 @@ class SessionIn(BaseModel):
     title_overlay: bool = False
     hook_clip_on: bool = False
     prompt: str | None = None
+    include_brief: str | None = None
+    exclude_brief: str | None = None
+    promo_text: str | None = None
     compile_mode: bool = False
 
 
@@ -319,17 +328,29 @@ CLIP_DURATIONS = {"30", "60", "90", "30-60", "60-90"}
 
 @app.post("/sessions")
 def create_session(body: SessionIn):
-    if bool(body.url) == bool(body.file_path):
-        raise HTTPException(400, "Isi salah satu: link video atau file lokal")
-    if body.url and not body.url.strip().lower().startswith(("http://", "https://")):
-        raise HTTPException(400, "Link harus diawali http:// atau https://")
-    if body.file_path:
-        try:
-            exists = Path(body.file_path).is_file()
-        except OSError as e:
-            raise HTTPException(400, f"File tidak bisa diakses: {e}") from None
-        if not exists:
-            raise HTTPException(400, f"File tidak ditemukan: {body.file_path}")
+    sources = body.sources or [SourceIn(url=body.url, file_path=body.file_path)]
+    if not sources or len(sources) > 10:
+        raise HTTPException(400, "Jumlah sumber video harus 1 sampai 10")
+    for source in sources:
+        if bool(source.url) == bool(source.file_path):
+            raise HTTPException(400, "Setiap sumber harus berisi satu link atau satu file lokal")
+        if source.url and not source.url.strip().lower().startswith(("http://", "https://")):
+            raise HTTPException(400, "Link harus diawali http:// atau https://")
+        if source.file_path:
+            try:
+                exists = Path(source.file_path).is_file()
+            except OSError as e:
+                raise HTTPException(400, f"File tidak bisa diakses: {e}") from None
+            if not exists:
+                raise HTTPException(400, f"File tidak ditemukan: {source.file_path}")
+    if body.prompt and len(body.prompt) > 10000:
+        raise HTTPException(400, "Brief momen maksimal 10.000 karakter")
+    if body.include_brief and len(body.include_brief) > 10000:
+        raise HTTPException(400, "Brief yang dicari maksimal 10.000 karakter")
+    if body.exclude_brief and len(body.exclude_brief) > 10000:
+        raise HTTPException(400, "Brief yang dihindari maksimal 10.000 karakter")
+    if body.promo_text and len(body.promo_text) > 1000:
+        raise HTTPException(400, "Label/caption produk maksimal 1.000 karakter")
     if body.format and body.format not in FORMATS:
         raise HTTPException(400, "format tidak dikenal")
     if body.clip_duration and body.clip_duration not in CLIP_DURATIONS:
@@ -337,7 +358,12 @@ def create_session(body: SessionIn):
     if body.clip_count is not None and not 1 <= body.clip_count <= 10:
         raise HTTPException(400, "Jumlah klip 1 sampai 10")
     try:
-        return pipeline.create_session(body.model_dump())
+        params = body.model_dump()
+        params["sources"] = [
+            {"url": s.url.strip() if s.url else None, "file_path": s.file_path}
+            for s in sources
+        ]
+        return pipeline.create_session(params)
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e)) from None
 

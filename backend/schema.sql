@@ -90,6 +90,7 @@ CREATE TABLE clips (
   hook_clip_on  INTEGER NOT NULL DEFAULT 0 CHECK (hook_clip_on IN (0,1)),  -- 5 dtk momen viral di depan, lalu cerita sebelumnya
   peak_s        REAL,                 -- detik awal momen klimaks/heatmap (di video sumber)
   segments      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(segments)), -- potongan kompilasi [{"s":..,"e":..,"note":..}]
+  promo_text    TEXT NOT NULL DEFAULT '', -- overlay label/caption produk
   caption_style_id TEXT REFERENCES caption_styles(id) ON DELETE SET NULL,
   caption_overrides TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(caption_overrides)), -- {"word_idx": "teks baru"}
   gaming_split  REAL NOT NULL DEFAULT 0.40 CHECK (gaming_split BETWEEN 0.25 AND 0.60), -- tinggi bagian muka

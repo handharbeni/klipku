@@ -476,7 +476,7 @@ button.sm { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
   border-color: rgba(245, 179, 1, 0.65);
   background: rgba(245, 179, 1, 0.10);
 }
-.source input { font-size: 15px; padding: 13px 15px; border-radius: 11px; }
+.source textarea { font-size: 15px; padding: 13px 15px; border-radius: 11px; resize: vertical; }
 .source-alt { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--muted); font-size: 13px; }
 .file-chip {
   display: flex;
@@ -489,8 +489,11 @@ button.sm { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
   padding: 9px 12px;
 }
 .file-chip svg { width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.6; flex: none; }
-.file-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source.has-file input { display: none; }
+.file-chip .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip .file-icon { flex: none; color: var(--accent); font-size: 10px; font-weight: 700; }
+.source-files { display: grid; gap: 7px; margin-top: 10px; }
+.source-file { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.source-file .file-chip { flex: 1; min-width: 0; margin: 0; }
 
 .formats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 11px; }
 .formats button {
@@ -757,6 +760,7 @@ pre {
 .ov-cap, .ov-title { position: absolute; left: 4%; right: 4%; text-align: center; transform: translateY(-50%); pointer-events: none; line-height: 1.15; z-index: 2; }
 .ov-cap span { white-space: pre-wrap; }
 .ov-title span { background: #fff; color: #111; padding: 0.15em 0.35em; font-family: "Poppins ExtraBold", var(--head); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ov-promo { position: absolute; z-index: 3; left: 6%; right: 6%; bottom: 6%; padding: 0.35em 0.55em; border-radius: 0.3em; background: rgba(0,0,0,.8); color: #fff; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.2; }
 .ed-ctrl { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .ed-ctrl input { flex: 1; }
 
@@ -1090,6 +1094,7 @@ td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top
   padding: 10px 13px;
   border-radius: 10px;
 }
+.prompt-box textarea { width: 100%; min-height: 64px; resize: vertical; font-size: 14px; padding: 10px 13px; border-radius: 10px; }
 .dur-pill {
   font-size: 12px;
   font-weight: 600;

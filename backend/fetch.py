@@ -32,7 +32,8 @@ def build_format(resolution: str, language: str | None = None) -> str:
     return "/".join(fmt_parts)
 
 
-def download(url: str, work: Path, resolution: str, job, emit, language: str | None = None) -> dict:
+def download(url: str, work: Path, resolution: str, job, emit, language: str | None = None,
+             cookies_path: Path | None = None) -> dict:
     import yt_dlp
 
     def hook(d):
@@ -59,7 +60,7 @@ def download(url: str, work: Path, resolution: str, job, emit, language: str | N
         "retries": 3,
         "overwrites": True,
     }
-    cookies = work.parent.parent / "cookies.txt"
+    cookies = cookies_path or work.parent.parent / "cookies.txt"
     if cookies.exists():
         opts["cookiefile"] = str(cookies)
     try:

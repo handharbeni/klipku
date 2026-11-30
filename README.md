@@ -42,15 +42,15 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 
 **Klipku** dirancang khusus buat kreator Indonesia (dan global) yang mau alur kerja **cepat, lokal, dan gratis**:
 
-- **Tempel Link atau Tarik File Video** — Mendukung link YouTube, TikTok, Instagram (via `yt-dlp`), atau langsung drag-and-drop file lokal (`MP4`, `MOV`, `MKV`, `WEBM`, `AVI`).
+- **Satu atau Banyak Sumber Video** — Tempel beberapa link (satu per baris), pilih beberapa file lokal, atau campur keduanya. Klipku mencari momen terbaik dari tiap sumber lalu merangkainya menjadi satu klip.
 - **AI + Heatmap Most Replayed YouTube** — Menggabungkan data grafik *Most Replayed* YouTube dengan analisis AI untuk menemukan momen paling ramai & utuh, lengkap dengan skor **Hook · Flow · Value** dan judul hook gaya AIDA.
-- **Fokus Momen AI & Mode Kompilasi (1 Klip)** — Minta AI mencari momen tertentu sesuai deskripsi (mis. *"kumpulan dia ngomong bahasa Indonesia"* atau *"semua momen marah"*), dan aktifkan **Gabung jadi 1 klip (Kompilasi)** agar semua potongan singkat sepanjang video otomatis dijahit menjadi 1 klip utuh.
+- **Brief AI & Mode Kompilasi** — Jelaskan hal yang perlu dicari dan hal yang harus dihindari dalam brief panjang. Untuk satu video, aktifkan **Gabung jadi 1 klip (Kompilasi)** untuk menjahit momen yang cocok; dengan beberapa sumber, momen terbaik tiap video otomatis digabung menjadi satu klip.
 - **Mode Hook 5 Detik di Depan** — Taruh 5 detik momen paling klimaks/viral di awal klip, lalu otomatis sambung ke momen sebelumnya (mis. 5 dtk momen heboh + 25 dtk cerita sebelum kejadian) supaya penonton langsung berhenti scroll.
 - **Perpanjang / Pangkas Durasi di Editor (Semua Mode)** — Merasa potongan AI kurang panjang atau terlalu cepat selesai? Di Editor kamu bisa langsung tambah/kurangi awal & akhir klip (`±2s`, `±5s`, `±10s`, atau dari posisi video), atau atur tiap potongan kompilasi dengan subtitle & preview yang otomatis ikut sinkron.
 - **Transkrip Online Super Cepat atau 100% Offline** — Pakai **Groq Whisper** (gratis & kencang) atau jalankan **Faster-Whisper offline** langsung di CPU laptop tanpa internet dan tanpa API key.
 - **5 Format Klip + Auto Face Tracking** — Otomatis mengikuti wajah pembicara, bahkan otomatis membagi layar atas-bawah untuk shot 2 orang (podcast/wawancara).
 - **Mode Gaming: Auto Facecam & Crop Manual + Live Preview** — Deteksi kotak webcam otomatis *atau* pilih sendiri area **Facecam (atas)** dan **Gameplay (bawah)** dengan kotak geser/resize interaktif, rasio anti-gepeng, plus 1 klik terapkan ke semua klip dalam satu sesi.
-- **Caption Editor Word-by-Word** — 6 preset gaya caption siap pakai + buat preset warna/font/posisi sendiri, koreksi kata yang salah ketik, overlay judul hook di 3 detik awal, serta watermark logo/teks opsional.
+- **Caption Editor Word-by-Word** — 6 preset gaya caption siap pakai + buat preset warna/font/posisi sendiri, koreksi kata yang salah ketik, overlay judul hook di 3 detik awal, label/tautan produk sebagai overlay, serta watermark logo/teks opsional.
 - **Aman & Praktis** — Semua proses render berjalan lokal dengan FFmpeg. API key disimpan aman di **Keychain (macOS) / Credential Manager (Windows)**, bukan di file teks. Update `yt-dlp` dan auto-update Klipku bisa langsung dari dalam Pengaturan.
 
 <p align="center">
@@ -98,8 +98,8 @@ Buka menu **Pengaturan** di dalam Klipku:
 - **Tanpa API Key untuk Transkrip:** Ubah mode transkrip ke **Offline** lalu unduh model `Small` (~480 MB) atau `Large v3 Turbo` (~1,6 GB) langsung dari Pengaturan.
 
 ### 3. Buat Klip Pertamamu
-1. Tempel link YouTube/TikTok/Instagram **atau** tarik file video dari laptop ke halaman **Buat klip**.
-2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, dan opsional isi **Fokus momen AI** (atau aktifkan **Gabung jadi 1 klip** untuk kompilasi).
+1. Tempel satu atau beberapa link (satu per baris), pilih beberapa file lokal, atau kombinasikan keduanya di halaman **Buat klip**.
+2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, isi brief momen yang dicari/dihindari, dan opsional tambahkan label produk atau tautan untuk ditampilkan di video.
 3. Klik **Buat klip** dan tunggu progresnya selesai.
 4. Setelah jadi, kamu bisa klik **Edit** di kartu klip mana saja untuk memperpanjang/pangkas durasi, atur potongan kompilasi, edit teks caption, ganti judul hook dengan AI, atau atur **Crop Manual** untuk Gaming, lalu klik **Simpan & render**.
 

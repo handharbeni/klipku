@@ -14,7 +14,7 @@ from pathlib import Path
 
 import db
 import keys
-from config import DATA, DEFAULT_OUTPUT
+from config import DATA, DEFAULT_OUTPUT, FFMPEG
 from detect import detect
 from fetch import download, safe_name
 from proc import Cancelled, Job, probe
@@ -126,7 +126,11 @@ def create_session(params: dict) -> dict:
     st = db.get_settings()
     sid = db.new_id()
     out = _ensure_output_dir(params.get("output_dir"), st)
-    src_type = "url" if params.get("url") else "file"
+    sources = params.get("sources") or [{"url": params.get("url"), "file_path": params.get("file_path")}]
+    first_source = sources[0]
+    src_type = "url" if first_source.get("url") else "file"
+    first_path = first_source.get("file_path")
+    first_url = first_source.get("url")
     provider = params.get("provider") or st.get("provider") or "groq"
     model = params.get("model") or st.get("model") or "openai/gpt-oss-120b"
     tmode = params.get("transcribe_mode") or st.get("transcribe_mode") or "online"
@@ -141,8 +145,8 @@ def create_session(params: dict) -> dict:
         "clip_count, clip_duration, stage, output_dir, language, created_at, updated_at) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
-            sid, src_type, params.get("url"), params.get("file_path"),
-            Path(params["file_path"]).stem if src_type == "file" else None,
+            sid, src_type, first_url, first_path,
+            Path(first_path).stem if first_path else None,
             provider, model, tmode, clip_count, clip_dur, "queued", str(out),
             params.get("language"), db.now(), db.now(),
         ),
@@ -156,7 +160,11 @@ def create_session(params: dict) -> dict:
         "title_overlay": 1 if params.get("title_overlay") else 0,
         "hook_clip_on": 1 if params.get("hook_clip_on") else 0,
         "prompt": (params.get("prompt") or "").strip()[:300],
+        "include_brief": (params.get("include_brief") or "").strip()[:10000],
+        "exclude_brief": (params.get("exclude_brief") or "").strip()[:10000],
+        "promo_text": (params.get("promo_text") or "").strip()[:1000],
         "compile_mode": 1 if params.get("compile_mode") else 0,
+        "sources": sources,
     }
     db.update("sessions", sid, {"opts": json.dumps(opts)})
     _jobs[sid] = Job()
@@ -237,6 +245,11 @@ def _run_pipeline(sid, opts, job: Job):
         else:
             emit(sid, kind, **d)
 
+    sources = opts.get("sources") or []
+    if len(sources) > 1:
+        _run_multi_source_pipeline(sid, s, work, sources, opts, job, ev)
+        return
+
     # 1. fetch
     _stage(sid, "fetch")
     heatmap = []
@@ -273,31 +286,211 @@ def _run_pipeline(sid, opts, job: Job):
     # 3. detect
     _stage(sid, "detect")
     prompt = (opts.get("prompt") or "").strip()
+    include_brief = (opts.get("include_brief") or "").strip()
+    exclude_brief = (opts.get("exclude_brief") or "").strip()
     compile_mode = bool(opts.get("compile_mode"))
     if prompt or compile_mode:
         log_line(sid, ("Mode kompilasi (1 klip)" if compile_mode else "Fokus momen")
                       + (f": {prompt}" if prompt else ""))
     found = detect(tr, info["duration"], s["clip_count"], s["clip_duration"],
                    s["provider"], s["model"], keys.get(s["provider"]), job, ev,
-                   heatmap=heatmap, prompt=prompt, compile_mode=compile_mode)
+                   heatmap=heatmap, prompt=prompt, compile_mode=compile_mode,
+                   include_brief=include_brief, exclude_brief=exclude_brief)
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     for rank, c in enumerate(found, 1):
         db.exec_(
             "INSERT INTO clips(id, session_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
             "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
-            "title_overlay, hook_clip_on, peak_s, segments, created_at, updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (db.new_id(), sid, rank, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
              c["score_value"], c.get("heat_score", 0), c["reason"], c["hook_title"], opts["format"],
              opts["subtitle_on"], opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"],
              opts["title_overlay"], opts.get("hook_clip_on", 0), c.get("peak_s"),
-             json.dumps(c.get("segments") or [], ensure_ascii=False), db.now(), db.now()),
+             json.dumps(c.get("segments") or [], ensure_ascii=False), opts.get("promo_text", ""),
+             db.now(), db.now()),
         )
     log_line(sid, f"Momen ditemukan: {len(found)}")
     emit(sid, "clips")
 
     # 4. render
     _run_render(sid, None, job)
+
+
+def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_event):
+    """Analisis per sumber, lalu rangkai momen terbaik pada satu timeline video."""
+    prepared = []
+    _stage(sid, "fetch")
+    for i, source in enumerate(sources):
+        job.check()
+        source_work = work / f"source_{i + 1:02d}"
+        source_work.mkdir(parents=True, exist_ok=True)
+        if source.get("url"):
+            got = download(source["url"], source_work, opts["resolution"], job,
+                           _source_progress(emit_event, i, len(sources)), language=session.get("language"),
+                           cookies_path=work.parent.parent / "cookies.txt")
+            src, title, heatmap = got["path"], got["title"], got.get("heatmap") or []
+        else:
+            src = Path(source["file_path"])
+            title, heatmap = src.stem, []
+            if not src.is_file():
+                raise RuntimeError(f"File tidak ditemukan: {src}")
+        info = probe(src)
+        prepared.append({"path": src, "title": title, "heatmap": heatmap, "info": info, "work": source_work})
+        log_line(sid, f"Sumber {i + 1}/{len(sources)}: {title} | {info['duration']:.0f} detik")
+
+    _stage(sid, "transcribe")
+    offset = 0.0
+    words, transcript_segments, engines = [], [], []
+    for i, source in enumerate(prepared):
+        job.check()
+        info = source["info"]
+        if session["transcribe_mode"] == "offline":
+            from whisper_local import transcribe_offline
+            tr = transcribe_offline(source["path"], info["duration"],
+                                   db.get_settings().get("whisper_model") or "small",
+                                   session["language"], job, _source_progress(emit_event, i, len(prepared)))
+        else:
+            tr = transcribe_online(source["path"], info["duration"], source["work"],
+                                  keys.get("groq"), session["language"], job,
+                                  _source_progress(emit_event, i, len(prepared)))
+        engines.append(tr["engine"])
+        words.extend({**w, "s": round(float(w["s"]) + offset, 3), "e": round(float(w["e"]) + offset, 3)}
+                     for w in tr["words"])
+        transcript_segments.extend(
+            {**seg, "s": round(float(seg["s"]) + offset, 3), "e": round(float(seg["e"]) + offset, 3)}
+            for seg in tr["segments"]
+        )
+        if tr.get("language") and not session["language"]:
+            db.update("sessions", sid, {"language": tr["language"]})
+        source["offset"] = offset
+        offset += info["duration"]
+    db.exec_("INSERT OR REPLACE INTO transcripts(session_id, engine, words, segments, created_at) VALUES(?,?,?,?,?)",
+             (sid, ", ".join(dict.fromkeys(engines)), json.dumps(words, ensure_ascii=False),
+              json.dumps(transcript_segments, ensure_ascii=False), db.now()))
+    log_line(sid, f"Transkrip gabungan: {len(words)} kata dari {len(prepared)} video")
+
+    _stage(sid, "detect")
+    found = []
+    for i, source in enumerate(prepared):
+        job.check()
+        try:
+            detected = detect(
+                transcribe_source_words(words, source["offset"], source["info"]["duration"]),
+                source["info"]["duration"], 1, session["clip_duration"], session["provider"], session["model"],
+                keys.get(session["provider"]), job, _source_progress(emit_event, i, len(prepared), 80),
+                heatmap=source["heatmap"], prompt=opts.get("prompt"),
+                include_brief=opts.get("include_brief"), exclude_brief=opts.get("exclude_brief"),
+            )
+        except RuntimeError as exc:
+            if str(exc).startswith("AI tidak menemukan momen yang cocok"):
+                log_line(sid, f"Sumber {i + 1} dilewati: tidak ada momen yang sesuai brief.")
+                continue
+            raise
+        found.append((source, detected[0]))
+    if not found:
+        raise RuntimeError("AI tidak menemukan momen yang sesuai brief di semua video sumber.")
+
+    merged_path = work / "sources_compiled.mp4"
+    _concat_video_sources(prepared, merged_path, job,
+                          lambda frac: progress(sid, "detect", 80 + frac * 20, "Menggabungkan sumber video"))
+    merged_info = probe(merged_path)
+    segments, peaks = [], []
+    for source, clip in found:
+        base = source["offset"]
+        if clip.get("segments"):
+            for seg in clip["segments"]:
+                segments.append({"s": round(base + seg["s"], 3), "e": round(base + seg["e"], 3),
+                                 "note": seg.get("note") or clip["hook_title"]})
+        else:
+            segments.append({"s": round(base + clip["start_s"], 3), "e": round(base + clip["end_s"], 3),
+                             "note": clip["hook_title"]})
+        peaks.append(base + (clip.get("peak_s") or clip["start_s"]))
+
+    avg = round(sum(c["score_total"] for _, c in found) / len(found))
+    combined = [{
+        "start_s": segments[0]["s"],
+        "end_s": segments[-1]["e"],
+        "score_total": avg,
+        "score_hook": round(sum(c["score_hook"] for _, c in found) / len(found)),
+        "score_flow": round(sum(c["score_flow"] for _, c in found) / len(found)),
+        "score_value": round(sum(c["score_value"] for _, c in found) / len(found)),
+        "heat_score": max(c.get("heat_score", 0) for _, c in found),
+        "reason": f"Kompilasi momen terbaik dari {len(found)} video berdasarkan brief",
+        "hook_title": f"Kompilasi {len(found)} video",
+        "peak_s": peaks[0],
+        "segments": segments,
+    }]
+    db.update("sessions", sid, {
+        "source_type": "file", "source_url": None, "source_path": str(merged_path),
+        "title": f"Kompilasi {len(found)} video", "duration_s": merged_info["duration"],
+        "width": merged_info["width"], "height": merged_info["height"], "fps": merged_info["fps"],
+        "heatmap": "[]",
+    })
+    db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
+    c = combined[0]
+    db.exec_(
+        "INSERT INTO clips(id, session_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
+        "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (db.new_id(), sid, 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
+         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["subtitle_on"],
+         opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
+         opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
+         opts.get("promo_text", ""), db.now(), db.now()),
+    )
+    log_line(sid, f"Momen terbaik dari {len(found)} sumber dirangkai menjadi 1 klip.")
+    emit_event("clips")
+    _run_render(sid, None, job)
+
+
+def _source_progress(emit_event, index, count, scale=100):
+    def emit(kind, **data):
+        if kind == "progress":
+            data["pct"] = (index * scale + float(data.get("pct", 0)) * scale / 100) / count
+            data["detail"] = f"Video {index + 1}/{count}" + (
+                f" · {data['detail']}" if data.get("detail") else "")
+        emit_event(kind, **data)
+    return emit
+
+
+def transcribe_source_words(combined_words, offset, duration):
+    end = offset + duration
+    return {"words": [{**w, "s": round(w["s"] - offset, 3), "e": round(w["e"] - offset, 3)}
+                      for w in combined_words if offset <= w["s"] < end]}
+
+
+def _concat_video_sources(sources, output, job, on_progress=None):
+    """Normalisasi rasio dan audio setiap sumber agar aman digabung dengan FFmpeg concat."""
+    first = sources[0]["info"]
+    ratio = first["width"] / first["height"]
+    if ratio >= 1:
+        width = min(1920, max(2, first["width"] // 2 * 2))
+        height = max(2, round(width / ratio / 2) * 2)
+    else:
+        height = min(1920, max(2, first["height"] // 2 * 2))
+        width = max(2, round(height * ratio / 2) * 2)
+    args, filters, labels = [], [], []
+    for i, source in enumerate(sources):
+        args.extend(["-i", str(source["path"])])
+        filters.append(
+            f"[{i}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,setpts=PTS-STARTPTS,format=yuv420p[v{i}]"
+        )
+        filters.append(
+            f"[{i}:a:0]aresample=48000:async=1:first_pts=0,"
+            f"aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]"
+        )
+        labels.extend((f"[v{i}]", f"[a{i}]"))
+    filters.append("".join(labels) + f"concat=n={len(sources)}:v=1:a=1[outv][outa]")
+    total_dur = sum(x["info"]["duration"] for x in sources)
+    job.run([
+        FFMPEG, "-hide_banner", "-nostats", "-progress", "pipe:1", "-y", *args,
+        "-filter_complex", ";".join(filters), "-map", "[outv]", "-map", "[outa]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(output),
+    ], on_progress=on_progress, total_s=total_dur)
 
 
 def _run_render(sid, clip_ids, job: Job):

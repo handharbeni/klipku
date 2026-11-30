@@ -11,11 +11,12 @@ const CREATOR = {
 
 let B = null; // { url, token }
 let APP_VERSION = '';
-let filePath = null;
+let filePaths = [];
 let current = null; // id sesi yang sedang dibuka
 let es = null; // EventSource progres
 let settingsCache = null;
 let ready = { ok: false, missing: [] };
+let manualCompileMode = false;
 
 const FORMAT_LABEL = { face916: 'Face 9:16', gaming916: 'Gaming', blurbg916: 'Blur BG', square: 'Square', landscape: 'Landscape' };
 const STAGES = ['fetch', 'transcribe', 'detect', 'render'];
@@ -114,29 +115,42 @@ document.querySelectorAll('.nav').forEach((n) => n.addEventListener('click', () 
 
 // ---------- 1. sumber ----------
 
-function setFile(p) {
-  filePath = p;
-  const name = p ? p.split(/[\\/]/).pop() : '';
-  $('drop').classList.toggle('has-file', !!p);
-  $('file-chip').classList.toggle('hidden', !p);
-  $('source-alt').classList.toggle('hidden', !!p);
-  $('file-name').textContent = name;
-  $('file-name').title = p || '';
-  if (p) $('url').value = '';
+function sourceList() {
+  const urls = $('url').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((url) => ({ url }));
+  return [...urls, ...filePaths.map((file_path) => ({ file_path }))];
+}
+
+function setFiles(paths) {
+  filePaths = [...new Set(paths)];
+  const box = $('source-files');
+  box.innerHTML = '';
+  filePaths.forEach((p, i) => {
+    const name = p.split(/[\\/]/).pop();
+    box.append(el('div', { class: 'source-file' },
+      el('div', { class: 'file-chip' },
+        el('span', { class: 'file-icon' }, 'VIDEO'),
+        el('span', { class: 'file-name', title: p }, name)),
+      el('button', { class: 'ghost sm', type: 'button', onclick: () => setFiles(filePaths.filter((_, n) => n !== i)), 'aria-label': `Hapus ${name}` }, 'Hapus')));
+  });
+  updateMoreSummary();
   updateRunButton();
 }
-$('pick').onclick = async () => { const p = await K.pickVideo(); if (p) setFile(p); };
-$('clear-file').onclick = () => { setFile(null); $('url').focus(); };
-$('url').addEventListener('input', () => { if ($('url').value.trim()) setFile(null); updateRunButton(); });
+$('pick').onclick = async () => {
+  const picked = await K.pickVideo();
+  const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+  if (paths.length) setFiles([...filePaths, ...paths]);
+};
+$('url').addEventListener('input', () => { updateMoreSummary(); updateRunButton(); });
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, () => drop.classList.remove('over')));
 drop.addEventListener('drop', (ev) => {
   ev.preventDefault();
-  const f = ev.dataTransfer.files[0];
-  if (!f) return;
-  if (!/\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(f.name)) return toast('Format file belum didukung. Pakai MP4, MOV, MKV, atau WEBM.', true);
-  setFile(K.pathForFile(f));
+  const files = [...ev.dataTransfer.files];
+  if (!files.length) return;
+  const invalid = files.find((f) => !/\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(f.name));
+  if (invalid) return toast(`Format ${invalid.name} belum didukung. Pakai MP4, MOV, MKV, WEBM, atau AVI.`, true);
+  setFiles([...filePaths, ...files.map((f) => K.pathForFile(f))]);
 });
 ['dragover', 'drop'].forEach((e) => window.addEventListener(e, (ev) => ev.preventDefault()));
 
@@ -156,10 +170,15 @@ const durChoice = choice('duration', updateMoreSummary);
 function updateMoreSummary() {
   const d = durChoice.get() || '30-60';
   const label = d.includes('-') ? `${d.replace('-', '–')} dtk` : `${d} dtk`;
-  const compile = $('compile-mode').checked;
+  const multiSource = sourceList().length > 1;
+  const compile = manualCompileMode || multiSource;
+  $('compile-mode').checked = compile;
+  $('compile-mode').disabled = multiSource;
   $('count').disabled = compile;
-  $('compile-hint').textContent = compile
-    ? 'Semua potongan yang cocok di seluruh video akan dijahit jadi 1 klip.'
+  $('compile-hint').textContent = multiSource
+    ? 'Momen terbaik dari tiap sumber akan dijahit jadi 1 klip.'
+    : compile
+      ? 'Semua potongan yang cocok di seluruh video akan dijahit jadi 1 klip.'
     : 'Kosongkan untuk cari momen viral otomatis seperti biasa.';
   const n = Math.max(1, Math.min(10, parseInt($('count').value, 10) || 5));
   const lang = $('lang').value;
@@ -167,12 +186,15 @@ function updateMoreSummary() {
   $('more-sum').textContent = `Durasi ${label} · ${compile ? '1 klip kompilasi' : `${n} klip`} · ${$('res').selectedOptions[0].textContent}${langTxt}`;
 }
 ['count', 'res', 'lang'].forEach((id) => $(id).addEventListener('input', updateMoreSummary));
-$('compile-mode').addEventListener('change', updateMoreSummary);
+$('compile-mode').addEventListener('change', () => {
+  manualCompileMode = $('compile-mode').checked;
+  updateMoreSummary();
+});
 
 // ---------- kesiapan + tombol utama ----------
 
 function updateRunButton() {
-  const hasSource = !!($('url').value.trim() || filePath);
+  const hasSource = sourceList().length > 0;
   $('run').disabled = !hasSource || !ready.ok;
   $('run').title = !hasSource ? 'Tempel link atau pilih file dulu' : !ready.ok ? 'Lengkapi pengaturan dulu' : '';
 }
@@ -201,16 +223,16 @@ async function refreshRunNote() {
 }
 
 $('run').onclick = async () => {
-  const url = $('url').value.trim();
-  if (!url && !filePath) return toast('Tempel link video atau pilih file dulu.', true);
+  const sources = sourceList();
+  if (!sources.length) return toast('Tempel link video atau pilih file dulu.', true);
+  if (sources.length > 10) return toast('Maksimal 10 sumber video dalam satu sesi.', true);
   $('run').disabled = true;
   try {
-    const compile = $('compile-mode').checked;
+    const compile = manualCompileMode || sources.length > 1;
     const s = await api('/sessions', {
       method: 'POST',
       body: {
-        url: url || null,
-        file_path: url ? null : filePath,
+        sources,
         clip_count: compile ? 1 : Math.max(1, Math.min(10, parseInt($('count').value, 10) || 5)),
         clip_duration: durChoice.get(),
         format: fmtChoice.get(),
@@ -221,15 +243,20 @@ $('run').onclick = async () => {
         caption_style_id: createStyleId,
         title_overlay: $('title-ov').checked,
         hook_clip_on: $('hook-clip').checked,
-        prompt: $('prompt').value.trim() || null,
+        include_brief: $('brief-include').value.trim() || null,
+        exclude_brief: $('brief-exclude').value.trim() || null,
+        promo_text: $('promo-text').value.trim() || null,
         compile_mode: compile,
       },
     });
     $('url').value = '';
-    $('prompt').value = '';
+    $('brief-include').value = '';
+    $('brief-exclude').value = '';
+    $('promo-text').value = '';
+    manualCompileMode = false;
     $('compile-mode').checked = false;
     updateMoreSummary();
-    setFile(null);
+    setFiles([]);
     openSession(s.id);
     pollActive();
   } catch (e) {
@@ -1232,6 +1259,13 @@ function drawOverlay() {
     const sp = el('span', {}, $('ed-title').value.trim());
     sp.style.fontSize = `${76 * (land ? 0.75 * H / 1080 : H / 1920)}px`;
     ti.append(sp);
+  }
+  const promo = $('ed-ov-promo');
+  const promoText = (ED.clip.promo_text || '').trim();
+  promo.classList.toggle('hidden', !promoText);
+  if (promoText) {
+    promo.textContent = promoText;
+    promo.style.fontSize = `${38 * (land ? 0.75 * H / 1080 : H / 1920)}px`;
   }
   $('ed-seek').value = t.toFixed(2);
   $('ed-time').textContent = `${fmtDur(t)} / ${fmtDur(dur)}`;

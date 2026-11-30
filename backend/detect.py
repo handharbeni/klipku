@@ -23,7 +23,7 @@ Aturan memilih:
 - Klip harus utuh: punya awal yang langsung menarik dan akhir yang tuntas (bukan terpotong di tengah kalimat atau ide).
 - Kalimat pertama klip harus kuat sebagai hook: pernyataan berani, pertanyaan, angka, konflik, atau cerita yang langsung mulai.
 - Jika ada tanda [MOST REPLAYED XX%], prioritaskan momen yang mencakup bagian ramai tersebut beserta setup/konteks beberapa detik sebelumnya supaya ceritanya utuh.
-- Jangan pilih bagian sponsor, iklan, ajakan subscribe, salam pembuka, atau penutup.
+- Hindari bagian sponsor, iklan, ajakan subscribe, salam pembuka, atau penutup kecuali pengguna secara eksplisit meminta bagian tersebut.
 - Klip tidak boleh saling tumpang tindih.
 
 Skor 0-100:
@@ -193,11 +193,13 @@ Balas HANYA JSON dengan bentuk:
 COMPILE_TARGETS = {"30": 35.0, "60": 65.0, "90": 90.0, "30-60": 55.0, "60-90": 85.0}
 
 
-def _detect_compile(units, wins, total_dur, clip_duration, provider, model, key, job, emit, heatmap, prompt):
+def _detect_compile(units, wins, total_dur, clip_duration, provider, model, key, job, emit, heatmap,
+                    prompt, include_brief, exclude_brief):
     target_dur = COMPILE_TARGETS.get(clip_duration, 55.0)
     max_snips = 20 if target_dur >= 75.0 else 14
     per_win = max(5, math.ceil((max_snips + 2) / len(wins)) + 2)
-    focus = prompt or "Momen paling heboh, lucu, dan paling sering diputar ulang di video ini"
+    focus = prompt or include_brief or "Momen paling heboh, lucu, dan paling sering diputar ulang di video ini"
+    brief = _brief_text(prompt, include_brief, exclude_brief)
     cands = []
     titles = []
     failed = []
@@ -211,6 +213,7 @@ def _detect_compile(units, wins, total_dur, clip_duration, provider, model, key,
         lines = "\n".join(fmt_line(i) for i in idxs)
         user = (
             f"PERMINTAAN PENGGUNA: {focus}\n"
+            f"{brief}\n"
             f"Pilih maksimal {per_win} potongan singkat terbaik (2-14 detik tiap potongan) dari bagian ini yang cocok dengan permintaan di atas.\n"
             f"Nomor baris valid: {idxs[0]} sampai {idxs[-1]}.\n\nTRANSKRIP:\n{lines}"
         )
@@ -294,8 +297,8 @@ def _detect_compile(units, wins, total_dur, clip_duration, provider, model, key,
     max_heat = max(x["heat"] for x in merged)
     sum_dur = sum(x["e"] - x["s"] for x in merged)
     segs = [{"s": x["s"], "e": x["e"], "note": x["note"]} for x in merged]
-    title = titles[0] if titles else (f"Kompilasi: {prompt[:48]}" if prompt else "Kompilasi momen terbaik")
-    reason = f"Kompilasi {len(segs)} potongan ({round(sum_dur)} dtk)" + (f" · {prompt}" if prompt else "")
+    title = titles[0] if titles else (f"Kompilasi: {focus[:48]}" if focus else "Kompilasi momen terbaik")
+    reason = f"Kompilasi {len(segs)} potongan ({round(sum_dur)} dtk)" + (f" · {focus}" if focus else "")
     if failed:
         emit("log", text=f"{len(failed)} dari {len(wins)} bagian transkrip dilewati karena error AI.")
     return [{
@@ -313,23 +316,39 @@ def _detect_compile(units, wins, total_dur, clip_duration, provider, model, key,
     }]
 
 
+def _brief_text(prompt, include_brief, exclude_brief):
+    parts = []
+    if prompt:
+        parts.append(f"Fokus momen yang diminta: {prompt}")
+    if include_brief:
+        parts.append(f"WAJIB DICARI / DIUTAMAKAN:\n{include_brief}")
+    if exclude_brief:
+        parts.append(f"JANGAN DIPILIH:\n{exclude_brief}")
+    return "\n\n".join(parts)
+
+
 def detect(transcript, total_dur, clip_count, clip_duration, provider, model, key, job, emit,
-           heatmap=None, prompt=None, compile_mode=False):
+           heatmap=None, prompt=None, compile_mode=False, include_brief=None, exclude_brief=None):
     if not key:
         raise RuntimeError(f"API key {PROVIDERS[provider]['label']} belum diisi. Buka Pengaturan.")
     units = build_units(transcript["words"])
     wins = windows(units)
-    prompt = (prompt or "").strip()[:300]
+    prompt = (prompt or "").strip()[:10000]
+    include_brief = (include_brief or "").strip()[:10000]
+    exclude_brief = (exclude_brief or "").strip()[:10000]
     if compile_mode:
-        return _detect_compile(units, wins, total_dur, clip_duration, provider, model, key, job, emit, heatmap, prompt)
+        return _detect_compile(units, wins, total_dur, clip_duration, provider, model, key, job, emit,
+                               heatmap, prompt, include_brief, exclude_brief)
 
     lo, hi = DURATIONS.get(clip_duration, DURATIONS["30-60"])
     per_win = max(2, math.ceil(clip_count * 1.5 / len(wins)) + 1)
     sys_prompt = SYSTEM
-    if prompt:
+    brief = _brief_text(prompt, include_brief, exclude_brief)
+    if brief:
         sys_prompt += (
-            f"\n\nFOKUS UTAMA DARI PENGGUNA: {prompt}\n"
-            "Prioritaskan dan HANYA pilih momen yang relevan dengan fokus pengguna di atas. "
+            f"\n\nARAHAN KHUSUS PENGGUNA:\n{brief}\n"
+            "Ikuti arahan pencarian dan pengecualian secara ketat. "
+            "Jika arahan yang dicari bertentangan dengan hal yang harus dihindari, ikuti pengecualian. "
             "Jika pengguna meminta bahasa tertentu di video campur bahasa, tetap kenali kata yang dieja fonetik."
         )
     cands = []
@@ -342,7 +361,7 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
             return f"[{i}] ({fmt_time(u['s'])}){tag} {u['text']}"
 
         lines = "\n".join(fmt_line(i) for i in idxs)
-        focus_line = f"FOKUS MOMEN YANG DIMINTA: {prompt}\n" if prompt else ""
+        focus_line = f"ARAHAN MOMEN:\n{brief}\n" if brief else ""
         user = (
             f"{focus_line}Durasi tiap klip harus {lo}-{hi} detik. Pilih maksimal {per_win} klip terbaik dari bagian ini.\n"
             f"Nomor baris valid: {idxs[0]} sampai {idxs[-1]}.\n\nTRANSKRIP:\n{lines}"
