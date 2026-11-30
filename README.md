@@ -8,10 +8,10 @@
 
   <p>
     <a href="https://github.com/creative273/klipku/releases/latest">
-      <img src="https://img.shields.io/badge/Download-Windows%20x64%20(v1.5.0)-F5B301?style=for-the-badge&logo=windows&logoColor=140E00" alt="Download Windows x64" />
+      <img src="https://img.shields.io/badge/Download-Windows%20x64%20(v2.0.0)-F5B301?style=for-the-badge&logo=windows&logoColor=140E00" alt="Download Windows x64" />
     </a>
     <a href="https://github.com/creative273/klipku/releases/latest">
-      <img src="https://img.shields.io/badge/Download-macOS%20arm64%20%2F%20x64%20(v1.5.0)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS" />
+      <img src="https://img.shields.io/badge/Download-macOS%20arm64%20%2F%20x64%20(v2.0.0)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS" />
     </a>
     <a href="https://www.youtube.com/@misterisia?sub_confirmation=1">
       <img src="https://img.shields.io/badge/YouTube-@misterisia-EF4444?style=for-the-badge&logo=youtube&logoColor=white" alt="Subscribe YouTube @misterisia" />
@@ -24,6 +24,7 @@
   <p>
     <img src="https://img.shields.io/badge/Gratis-100%25%20Free-34D399?style=flat-square" alt="100% Free" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2F%20macOS-0EA5E9?style=flat-square" alt="Windows / macOS" />
+    <img src="https://img.shields.io/badge/Tema-Dark%20%C2%B7%20Liquid%20Glass%20%C2%B7%20Light-F5B301?style=flat-square" alt="3 Tema Tampilan" />
     <img src="https://img.shields.io/badge/Transkrip-Online%20%26%20Offline-F59E0B?style=flat-square" alt="Online & Offline" />
   </p>
 </div>
@@ -31,8 +32,23 @@
 <br/>
 
 <p align="center">
-  <img src="docs/screenshots/buat-klip.png" alt="Tampilan Utama Klipku — Buat Klip" width="92%" />
+  <img src="docs/screenshots/buat-klip.png" alt="Klipku v2.0 — Tampilan Utama Buat Klip (Obsidian Dark)" width="94%" />
+  <br/>
+  <sub><i>Klipku v2.0 Studio UI (Obsidian Dark) — Layout 2-kolom tanpa scroll dengan tombol Buat Klip selalu terlihat.</i></sub>
 </p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/buat-klip-glass.png" alt="Klipku Tema Liquid Glass" width="100%" />
+      <sub><i>Tema <b>Liquid Glass</b> — kaca transparan frosted blur &amp; kilau ambient.</i></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/buat-klip-light.png" alt="Klipku Tema Studio Light" width="100%" />
+      <sub><i>Tema <b>Studio Light</b> — terang minimalis untuk ruangan cerah.</i></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -52,11 +68,20 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 - **Mode Gaming: Auto Facecam & Crop Manual + Live Preview** — Deteksi kotak webcam otomatis *atau* pilih sendiri area **Facecam (atas)** dan **Gameplay (bawah)** dengan kotak geser/resize interaktif, rasio anti-gepeng, plus 1 klik terapkan ke semua klip dalam satu sesi.
 - **Caption Editor Word-by-Word** — 6 preset gaya caption siap pakai + buat preset warna/font/posisi sendiri, koreksi kata yang salah ketik, overlay judul hook di 3 detik awal, label/tautan produk sebagai overlay, serta watermark logo/teks opsional.
 - **Aman & Praktis** — Semua proses render berjalan lokal dengan FFmpeg. API key disimpan aman di **Keychain (macOS) / Credential Manager (Windows)**, bukan di file teks. Update `yt-dlp` dan auto-update Klipku bisa langsung dari dalam Pengaturan.
+- **Studio UI Baru + 3 Pilihan Tema (1 Klik)** — Layout 2-kolom tanpa scroll di *Buat klip*, *Editor Studio 4-Tab*, *Pengaturan 4-Tab*, serta pilihan tema **Obsidian Dark**, **Liquid Glass**, dan **Studio Light**.
+- **Satu Link, Multi-Link (Maks 10 Video), atau File Lokal** — Tempel 1 atau beberapa link YouTube/TikTok/Instagram (1 per baris) untuk otomatis mencari momen terbaik tiap video dan menggabungkannya jadi 1 klip kompilasi, atau drag-and-drop file lokal (`MP4`, `MOV`, `MKV`, `WEBM`, `AVI`).
+- **AI + Heatmap Most Replayed YouTube** — Menggabungkan data grafik *Most Replayed* YouTube dengan analisis AI (**Gemini** window besar 18.000 kata, **Groq**, **OpenRouter** + muat daftar model otomatis dari API key) lengkap dengan skor **Hook · Flow · Value** dan judul hook gaya AIDA.
+- **Terjemahan Subtitle Otomatis (Buat Klip & Editor)** — Terjemahkan subtitle karaoke otomatis ke **Indonesia, Inggris, Melayu, Jepang, atau Korea** sambil tetap menjaga highlight per kata & bisa diedit manual.
+- **Fokus Momen AI, Mode Kompilasi, & Hook 5 Detik di Depan** — Arahkan AI mencari momen spesifik, jahit potongan jadi 1 klip kompilasi, atau taruh 5 detik klimaks di awal klip untuk menahan penonton.
+- **Editor Studio 4-Tab + Cek Hasil Render FFmpeg & Ekspor Multi-Format** — Perpanjang/pangkas durasi (`±2s`, `±5s`, `±10s`, atau dari video), kontrol framing lengkap (*Otomatis / Fit / Fill*, latar Blur atau Warna Solid), *Area aman* TikTok/Reels, cek 1 frame render FFmpeg sungguhan, hingga antrekan ekspor banyak rasio & resolusi sekaligus.
+- **Mode Gaming: Auto Facecam & Crop Manual + Live Preview** — Deteksi kotak webcam otomatis *atau* pilih sendiri area **Facecam (atas)** dan **Gameplay (bawah)** dengan kotak geser/resize interaktif, plus 1 klik terapkan ke semua klip sesi.
+- **Transkrip Online Super Cepat atau 100% Offline** — Pakai **Groq Whisper** (gratis & kencang) atau jalankan **Faster-Whisper offline** langsung di CPU laptop tanpa internet dan tanpa API key.
+- **Cookies YouTube & Update Cepat Tanpa Installer (~207 KB)** — Atur `cookies.txt` atau baca dari browser langsung di Pengaturan bila YouTube meminta verifikasi login. Update versi baru cukup 1 klik **Update cepat** (~207 KB) langsung dari dalam aplikasi, terverifikasi SHA256.
 
 <p align="center">
-  <img src="docs/screenshots/gaming-crop.png" alt="Mode Crop Manual Format Gaming dengan Live Preview 9:16" width="92%" />
+  <img src="docs/screenshots/gaming-crop.png" alt="Klipku v2.0 Studio Editor — Mode Crop Manual Format Gaming dengan Live Preview 9:16" width="94%" />
   <br/>
-  <sub><i>Editor Klip — Mode Crop Manual untuk Gaming: atur sendiri kotak Facecam & Gameplay sambil melihat preview 9:16 secara langsung.</i></sub>
+  <sub><i>Editor Studio 4-Tab — Mode Crop Manual untuk Gaming: atur kotak Facecam &amp; Gameplay sambil melihat preview 9:16 secara langsung.</i></sub>
 </p>
 
 ---
@@ -65,10 +90,10 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 
 | Format | Rasio | Cocok Untuk |
 | :--- | :---: | :--- |
-| **Face 9:16** | `9:16` | Podcast, talking head, wawancara. Otomatis mengikuti wajah & membagi 2 orang atas-bawah. |
-| **Gaming** | `9:16` | Live stream / gameplay. Facecam di atas (`25%–60%`), gameplay di bawah. Bisa **Face Track otomatis** atau **Crop Manual**. |
-| **Blur BG** | `9:16` | Video presentasi / sinematik yang ingin tetap tampil utuh dengan latar belakang blur. |
-| **Square** | `1:1` | Feed Instagram, Facebook, atau LinkedIn dengan auto face tracking. |
+| **Face 9:16** | `9:16` | Podcast, talking head, wawancara. Otomatis mengikuti wajah, membagi 2 orang atas-bawah, atau Fit/Fill manual. |
+| **Gaming** | `9:16` | Live stream / gameplay. Facecam di atas/bawah (`25%–60%`), gameplay penuh/crop. Bisa **Face Track otomatis** atau **Crop Manual**. |
+| **Blur BG** | `9:16` | Video presentasi / sinematik yang ingin tetap tampil utuh dengan latar belakang blur atau warna solid. |
+| **Square** | `1:1` | Feed Instagram, Facebook, atau LinkedIn dengan auto face tracking atau Fit/Fill. |
 | **Landscape** | `16:9` | Highlight YouTube biasa atau kompilasi video horizontal. |
 
 Resolusi output tersedia mulai dari **720p**, **1080p**, **2K**, hingga **4K**.
@@ -80,21 +105,23 @@ Resolusi output tersedia mulai dari **720p**, **1080p**, **2K**, hingga **4K**.
 ### 1. Download & Install
 Buka halaman **[Releases](https://github.com/creative273/klipku/releases/latest)** (atau tab **[Actions](https://github.com/creative273/klipku/actions)** untuk build terbaru). Semua mesin Python, FFmpeg, Deno, dan model deteksi wajah sudah ikut di dalam paket — tidak perlu install apa pun lagi.
 
+> **Sudah pakai Klipku v1.5.0+?** Kamu bisa langsung update ke **v2.0.0** lewat **Pengaturan → Mesin & Update → Cek versi terbaru → Update cepat** (~207 KB tanpa installer).
+
 **Windows**
-1. Unduh **`Klipku-Setup-1.5.0-win-x64.exe`** lalu jalankan installer seperti biasa.
+1. Unduh **`Klipku-Setup-2.0.0-win-x64.exe`** lalu jalankan installer seperti biasa.
 2. > **Catatan Microsoft Edge & Windows SmartScreen:** Karena aplikasi ini gratis & open-source (belum menggunakan sertifikat *Code Signing* berbayar), browser/Windows mungkin menahan file `.exe` versi baru:
    > - **Di Microsoft Edge** (*"isn't commonly downloaded"*): arahkan kursor ke file di daftar Downloads → klik ikon titik tiga **`...`** → **Keep** → **Show more** → **Keep anyway**.
    > - **Saat installer dibuka** (*"Windows protected your PC"*): klik **More info** → **Run anyway**.
 
 **macOS (Apple Silicon / Intel)**
-1. Unduh **`Klipku-1.5.0-mac-arm64.dmg`** (Apple Silicon) atau **`Klipku-1.5.0-mac-x64.dmg`** (Intel). Tersedia juga file `.zip` sebagai alternatif.
+1. Unduh **`Klipku-2.0.0-mac-arm64.dmg`** (Apple Silicon) atau **`Klipku-2.0.0-mac-x64.dmg`** (Intel). Tersedia juga file `.zip` sebagai alternatif.
 2. Buka DMG lalu seret **Klipku.app** ke folder **Applications**.
 3. > **Catatan Gatekeeper:** Build open-source ini belum di-notarisasi dengan sertifikat Developer ID berbayar. Jika macOS menolak membuka aplikasi, jalankan di Terminal: `xattr -dr com.apple.quarantine /Applications/Klipku.app`, lalu buka Klipku lagi. API key disimpan di **macOS Keychain**.
 
 ### 2. Pasang API Key Gratis (Cukup Sekali)
-Buka menu **Pengaturan** di dalam Klipku:
-- **Paling Praktis (Direkomendasikan):** Buat API key gratis di [Groq Console](https://console.groq.com/keys), tempel di kolom Groq, lalu klik **Simpan**. Satu key Groq sudah bisa dipakai untuk **Transkrip Online** sekaligus **AI Pemilih Momen**.
-- **Alternatif AI lain:** Bisa juga menggunakan **Gemini** ([Google AI Studio](https://aistudio.google.com/apikey)) atau **OpenRouter** ([openrouter.ai/keys](https://openrouter.ai/keys)).
+Buka menu **Pengaturan → AI & Transkrip** di dalam Klipku:
+- **Paling Praktis:** Buat API key gratis di [Groq Console](https://console.groq.com/keys), tempel di kolom Groq, lalu klik **Simpan**. Satu key Groq bisa dipakai untuk **Transkrip Online** sekaligus **AI Pemilih Momen**.
+- **Alternatif AI lain (Window Besar & Daftar Model Otomatis):** Gunakan **Gemini** ([Google AI Studio](https://aistudio.google.com/apikey)) atau **OpenRouter** ([openrouter.ai/keys](https://openrouter.ai/keys)) — daftar model otomatis dimuat dari API key kamu.
 - **Tanpa API Key untuk Transkrip:** Ubah mode transkrip ke **Offline** lalu unduh model `Small` (~480 MB) atau `Large v3 Turbo` (~1,6 GB) langsung dari Pengaturan.
 
 ### 3. Buat Klip Pertamamu
@@ -102,6 +129,10 @@ Buka menu **Pengaturan** di dalam Klipku:
 2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, isi brief momen yang dicari/dihindari, dan opsional tambahkan label produk atau tautan untuk ditampilkan di video.
 3. Klik **Buat klip** dan tunggu progresnya selesai.
 4. Setelah jadi, kamu bisa klik **Edit** di kartu klip mana saja untuk memperpanjang/pangkas durasi, atur potongan kompilasi, edit teks caption, ganti judul hook dengan AI, atau atur **Crop Manual** untuk Gaming, lalu klik **Simpan & render**.
+1. Tempel 1 atau beberapa link YouTube/TikTok/Instagram **atau** tarik file video dari laptop ke halaman **Buat klip**.
+2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, opsional **Terjemah subtitle**, dan **Fokus momen AI**.
+3. Klik **Buat klip →** dan tunggu progresnya selesai.
+4. Setelah jadi, klik **Edit** di kartu klip mana saja untuk masuk **Editor Studio 4-Tab** (*Framing · Caption & Terjemah · Durasi & Hook · Ekspor Multi-Format*), lalu klik **Simpan & render**.
 
 ---
 
