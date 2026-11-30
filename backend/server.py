@@ -8,6 +8,7 @@ import asyncio
 import json
 import math
 import platform
+import secrets
 import sys
 import threading
 from pathlib import Path
@@ -38,7 +39,7 @@ from variants import Format, Resolution, router as export_router  # noqa: E402
 from config import COOKIES_FILE, DENO, FFMPEG, GITHUB_REPO, PROVIDERS, SHELL_VERSION, TOKEN, YUNET  # noqa: E402
 from server_util import first_line, run  # noqa: E402
 
-VERSION = "2.0.0"
+VERSION = "2.1.2"
 app = FastAPI(title="Klipku backend", version=VERSION)
 app.include_router(export_router)
 app.add_middleware(
@@ -50,11 +51,24 @@ app.add_middleware(
 )
 
 
+def _assert_web_upload_path(path: Path) -> None:
+    """Di mode Web (Docker), batasi akses file lokal hanya ke folder uploads internal."""
+    if not config.WEB:
+        return
+    uploads_root = (config.DATA / "uploads").resolve()
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(400, "File tidak ditemukan") from exc
+    if uploads_root not in resolved.parents:
+        raise HTTPException(403, "Akses path lokal dibatasi pada mode web")
+
+
 @app.middleware("http")
 async def check_token(request: Request, call_next):
     if request.method != "OPTIONS" and TOKEN:
-        got = request.headers.get("X-Klipku-Token") or request.query_params.get("t")
-        if got != TOKEN:
+        got = request.headers.get("X-Klipku-Token") or request.query_params.get("t") or ""
+        if not secrets.compare_digest(got.encode("utf-8"), TOKEN.encode("utf-8")):
             return JSONResponse({"detail": "token salah"}, status_code=401)
     try:
         return await call_next(request)
@@ -161,6 +175,8 @@ def put_settings(body: SettingsIn):
         raise HTTPException(400, "mode transkrip tidak dikenal")
     if "cookies_mode" in data and data["cookies_mode"] not in fetch.COOKIES_MODES:
         raise HTTPException(400, "mode cookies tidak dikenal")
+    if config.WEB and data.get("cookies_mode") == "browser":
+        raise HTTPException(403, "Mode cookies browser tidak tersedia di mode web")
     if "cookies_browser" in data and data["cookies_browser"] not in fetch.COOKIES_BROWSERS:
         raise HTTPException(400, "browser cookies tidak dikenal")
     if "theme" in data and data["theme"] not in ("dark", "glass", "light"):
@@ -177,6 +193,8 @@ def put_settings(body: SettingsIn):
         w["size"] = max(0.05, min(0.5, float(w["size"])))
         w["text"] = (w["text"] or "")[:60]
     if data.get("output_dir"):
+        if config.WEB:
+            raise HTTPException(403, "Folder output tidak dapat diubah di mode web")
         p = Path(data["output_dir"])
         try:
             p.mkdir(parents=True, exist_ok=True)
@@ -252,6 +270,7 @@ class PathIn(BaseModel):
 def put_watermark_image(body: PathIn):
     """Salin gambar logo ke folder data sebagai PNG (ffmpeg mengonversi JPG/WEBP/PNG)."""
     src = Path(body.path)
+    _assert_web_upload_path(src)
     if not src.is_file():
         raise HTTPException(400, "File gambar tidak ditemukan")
     with TemporaryDirectory(dir=pipeline.WATERMARK_IMG.parent) as directory:
@@ -284,7 +303,10 @@ def whisper_download(name: str):
 @app.delete("/models/whisper/{name}")
 def whisper_delete(name: str):
     import whisper_local
-    whisper_local.delete(name)
+    try:
+        whisper_local.delete(name)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from None
     return whisper_local.status()
 
 
@@ -523,7 +545,8 @@ def create_session(body: SessionIn):
         if source.url and not source.url.strip().lower().startswith(("http://", "https://")):
             raise HTTPException(400, "Link harus diawali http:// atau https://")
         if source.file_path:
-            try:
+            _assert_web_upload_path(Path(body.file_path))
+        try:
                 exists = Path(source.file_path).is_file()
             except OSError as e:
                 raise HTTPException(400, f"File tidak bisa diakses: {e}") from None
@@ -807,17 +830,19 @@ def patch_clip(cid: str, body: ClipPatch):
         raise HTTPException(400, "preset caption tidak ada")
     if "hook_title" in data:
         data["hook_title"] = (data["hook_title"] or "").strip()[:100] or c["hook_title"]
+    has_segs = False
     if "segments" in data:
         segs = _clean_segments(data["segments"] or [], max_dur=max_dur)
         if data["segments"] and not segs:
             raise HTTPException(400, "Minimal 1 potongan segmen valid (>= 0.5 detik)")
         data["segments"] = json.dumps(segs, ensure_ascii=False)
         if segs:
+            has_segs = True
             if sum(x["e"] - x["s"] for x in segs) < 1.5:
                 raise HTTPException(400, "Total durasi potongan minimal 1.5 detik")
             data["start_s"] = min(x["s"] for x in segs)
             data["end_s"] = max(max(x["e"] for x in segs), data["start_s"] + 0.5)
-    elif "start_s" in data or "end_s" in data:
+    if not has_segs and ("start_s" in data or "end_s" in data):
         s_ = round(max(0.0, float(data.get("start_s", c["start_s"]))), 3)
         e_ = round(max(0.0, float(data.get("end_s", c["end_s"]))), 3)
         if max_dur and max_dur > 0:
@@ -1014,7 +1039,7 @@ def clip_words(cid: str, start_s: float | None = None, end_s: float | None = Non
     c = db.one("SELECT * FROM clips WHERE id=?", (cid,))
     if not c:
         raise HTTPException(404, "klip tidak ada")
-    s = db.one("SELECT width, height, duration_s FROM sessions WHERE id=?", (c["session_id"],))
+    s = db.one("SELECT width, height, duration_s, heatmap FROM sessions WHERE id=?", (c["session_id"],))
     max_dur = float(s["duration_s"]) if s and s.get("duration_s") else None
     tr = db.one("SELECT words FROM transcripts WHERE session_id=?", (c["session_id"],))
     ct = db.one("SELECT path FROM crop_tracks WHERE clip_id=?", (cid,))
@@ -1053,6 +1078,10 @@ def clip_words(cid: str, start_s: float | None = None, end_s: float | None = Non
                 "src_s": round(ws, 3), "seg": si,
             })
         offset += se - ss
+    try:
+        heatmap = json.loads(s["heatmap"] or "[]") if s and s.get("heatmap") else []
+    except Exception:
+        heatmap = []
     return {
         "clip": c, "words": out, "timeline": timeline,
         "style": styles.get(c["caption_style_id"]),
@@ -1062,6 +1091,7 @@ def clip_words(cid: str, start_s: float | None = None, end_s: float | None = Non
             "duration_s": s["duration_s"] if s else c["end_s"],
         },
         "facecam": fc,
+        "heatmap": heatmap,
     }
 
 

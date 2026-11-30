@@ -106,6 +106,7 @@ def check(current_version: str) -> dict:
             return {
                 "current": current_version, "latest": None, "has_update": False,
                 "url": releases_url, "can_download": False, "update_mode": None,
+                "notes": "",
                 "message": "Belum ada rilis publik di GitHub.",
             }
         tag = (tags[0].get("name") or "").lstrip("vV")
@@ -114,6 +115,7 @@ def check(current_version: str) -> dict:
             "current": current_version, "latest": tag, "has_update": has_update,
             "url": f"https://github.com/{GITHUB_REPO}/releases/tag/{tags[0].get('name')}",
             "can_download": False, "update_mode": None,
+            "notes": "",
             "message": "Rilis sedang dibangun di GitHub Actions." if has_update else None,
         }
     if r.status_code == 403:
@@ -159,6 +161,7 @@ def check(current_version: str) -> dict:
         "url": rel.get("html_url") or releases_url,
         "name": rel.get("name") or (f"v{latest}" if latest else ""),
         "published_at": rel.get("published_at"),
+        "notes": (rel.get("body") or "").strip()[:6000],
         "can_download": bool(has_update and chosen_url),
         "update_mode": mode,
         "asset_name": chosen.get("name") if chosen else None,

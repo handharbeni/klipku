@@ -15,8 +15,8 @@ const K = window.klipku || {
 
 // Konfigurasi Kreator untuk layar awal & tombol "Dukung Kreator".
 const CREATOR = {
-  youtubeHandle: '@misterisia',
-  youtubeUrl: 'https://www.youtube.com/@misterisia?sub_confirmation=1',
+  youtubeHandle: '@klipku.studio',
+  youtubeUrl: 'https://www.youtube.com/@klipku.studio?sub_confirmation=1',
   saweriaUrl: 'https://saweria.co/rayacill',
 };
 
@@ -821,7 +821,7 @@ async function loadStyles() {
 
 const ED = {
   clip: null, words: [], overrides: {}, styleId: null, session: null, raf: 0,
-  source: { width: 1920, height: 1080, duration_s: 0 }, facecam: null,
+  source: { width: 1920, height: 1080, duration_s: 0 }, facecam: null, heatmap: [],
   gamingCrop: { mode: 'auto', facecam: null, gameplay: null },
   start_s: 0, end_s: 30, segments: [], curSeg: 0, timeline: [], peak: null, wordsVersion: 0, wordsTimer: null,
 };
@@ -1276,6 +1276,7 @@ function edRenderDurUi() {
   $('ed-seek').max = tot.toFixed(2);
   edSyncPeakBounds();
   edHookUi();
+  if (typeof tlRender === 'function') tlRender(!TL.drag);
 }
 
 function edOnRangeUpdated(segmentIndex = null, sourceTime = null) {
@@ -1286,6 +1287,467 @@ function edOnRangeUpdated(segmentIndex = null, sourceTime = null) {
   refreshLayout();
   edRefreshWords(segmentIndex, sourceTime);
 }
+
+// ---------- v2.1: Visual Timeline Edit Video (Mini CapCut) ----------
+
+const TL = {
+  zoom: 1,
+  winStart: 0,
+  winEnd: 60,
+  selSeg: 0,
+  drag: null,
+};
+
+function tlCalcWindow() {
+  const srcD = edSourceDur();
+  let cMin = ED.start_s;
+  let cMax = ED.end_s;
+  if (edIsCompiled()) {
+    cMin = Math.min(...ED.segments.map((x) => x.s));
+    cMax = Math.max(...ED.segments.map((x) => x.e));
+  }
+  if ($('ed-hook-clip').checked && ED.peak != null) {
+    cMin = Math.min(cMin, ED.peak);
+    cMax = Math.max(cMax, Math.min(srcD, ED.peak + 5));
+  }
+  const span = Math.max(10, cMax - cMin);
+  const pad = Math.max(15, Math.min(90, span * 0.45));
+  const ws = Math.max(0, cMin - pad);
+  const we = Math.min(srcD, Math.max(ws + 10, cMax + pad));
+  return { ws, we };
+}
+
+function tlTimeToPct(t) {
+  const span = Math.max(0.1, TL.winEnd - TL.winStart);
+  return Math.max(0, Math.min(100, ((t - TL.winStart) / span) * 100));
+}
+
+function tlClientXToTime(clientX) {
+  const track = $('tl-track');
+  const rect = track.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  return TL.winStart + ratio * (TL.winEnd - TL.winStart);
+}
+
+function tlSeekToSource(srcT) {
+  const lim = edSourceDur();
+  const t = Math.max(0, Math.min(lim, srcT));
+  const v = $('ed-video');
+  const tlIdx = ED.timeline.findIndex((sg) => t >= sg.s - 0.02 && t <= sg.e + 0.02);
+  if (tlIdx >= 0) {
+    ED.curSeg = tlIdx;
+    if (edIsCompiled()) {
+      const base = ED.timeline.length - ED.segments.length;
+      if (tlIdx >= base) TL.selSeg = tlIdx - base;
+    }
+  }
+  if (Number.isFinite(t)) v.currentTime = t;
+  tlUpdatePlayhead();
+  drawOverlay();
+}
+
+function tlDrawHeatmap() {
+  const cvs = $('tl-heat');
+  if (!cvs) return;
+  const lane = $('tl-video-lane');
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(2, Math.round(lane.clientWidth * dpr));
+  const h = Math.max(2, Math.round(lane.clientHeight * dpr));
+  if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
+  const ctx = cvs.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  const hm = ED.heatmap;
+  if (!Array.isArray(hm) || !hm.length) return;
+  const span = Math.max(0.1, TL.winEnd - TL.winStart);
+  const pts = [];
+  for (const pt of hm) {
+    const s = Number(pt.s ?? pt.start_time ?? 0);
+    const e = Number(pt.e ?? pt.end_time ?? s);
+    const val = Math.max(0, Math.min(1, Number(pt.v ?? pt.value ?? 0)));
+    if (e < TL.winStart || s > TL.winEnd) continue;
+    const mid = (s + e) * 0.5;
+    const x = ((mid - TL.winStart) / span) * w;
+    const y = h - val * (h * 0.78) - 2 * dpr;
+    pts.push([x, y]);
+  }
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], h);
+  for (const [x, y] of pts) ctx.lineTo(x, y);
+  ctx.lineTo(pts[pts.length - 1][0], h);
+  ctx.closePath();
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(245, 179, 1, 0.34)');
+  grad.addColorStop(1, 'rgba(245, 179, 1, 0.03)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.strokeStyle = 'rgba(245, 179, 1, 0.52)';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.stroke();
+}
+
+function tlRenderRuler() {
+  const ruler = $('tl-ruler');
+  if (!ruler) return;
+  ruler.innerHTML = '';
+  const span = Math.max(1, TL.winEnd - TL.winStart);
+  const pxW = Math.max(300, $('tl-track').clientWidth || 600);
+  const targetSteps = Math.max(4, Math.floor(pxW / 86));
+  const raw = span / targetSteps;
+  const nice = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const step = nice.find((n) => n >= raw) || Math.ceil(raw / 60) * 60;
+  const minor = step >= 10 ? step / 2 : (step >= 2 ? 1 : 0.5);
+  const first = Math.ceil(TL.winStart / minor) * minor;
+  for (let t = first; t <= TL.winEnd + 0.001; t += minor) {
+    const isMajor = Math.abs((t / step) - Math.round(t / step)) < 0.02;
+    const pct = ((t - TL.winStart) / span) * 100;
+    if (pct < 0 || pct > 99.5) continue;
+    ruler.append(el('span', {
+      class: isMajor ? 'tl-tick tnum' : 'tl-tick minor',
+      style: `left:${pct.toFixed(3)}%`,
+    }, isMajor ? fmtDur(t) : ''));
+  }
+}
+
+function tlRenderCaps() {
+  const lane = $('tl-cap-lane');
+  if (!lane) return;
+  lane.innerHTML = '';
+  const active = edActiveWords();
+  if (!active.length) return;
+  const span = Math.max(0.1, TL.winEnd - TL.winStart);
+  // Kelompokkan kata per frasa agar mudah dibaca di zoom 1x maupun 2x/4x
+  const phrases = [];
+  let cur = null;
+  for (const w of active) {
+    const ws = Number(w.src_s);
+    const we = ws + Math.max(0.15, Number(w.e) - Number(w.s));
+    if (!cur || cur.words.length >= 7 || (ws - cur.e > 1.25) || (we - cur.s > 6.5) || ws < cur.s) {
+      cur = { s: ws, e: we, words: [w.t], seg: w.seg };
+      phrases.push(cur);
+    } else {
+      cur.e = Math.max(cur.e, we);
+      cur.words.push(w.t);
+    }
+  }
+  for (const ph of phrases) {
+    if (ph.e < TL.winStart || ph.s > TL.winEnd) continue;
+    const left = Math.max(0, ((ph.s - TL.winStart) / span) * 100);
+    const right = Math.min(100, ((ph.e - TL.winStart) / span) * 100);
+    const width = Math.max(1.2, right - left);
+    const txt = ph.words.join(' ');
+    const chip = el('div', {
+      class: 'tl-cap-chip',
+      style: `left:${left.toFixed(3)}%;width:${width.toFixed(3)}%`,
+      title: `${fmtDurDec(ph.s)} · ${txt}`,
+      onclick: (ev) => {
+        ev.stopPropagation();
+        if (ph.seg != null) ED.curSeg = ph.seg;
+        tlSeekToSource(ph.s);
+      },
+    }, txt);
+    lane.append(chip);
+  }
+}
+
+function tlRenderHook() {
+  const hook = $('tl-hook');
+  if (!hook) return;
+  const on = $('ed-hook-clip').checked && ED.peak != null;
+  hook.classList.toggle('hidden', !on);
+  if (!on) return;
+  const srcD = edSourceDur();
+  const s = Math.max(0, Math.min(srcD, Number(ED.peak)));
+  const e = Math.min(srcD, s + 5);
+  const span = Math.max(0.1, TL.winEnd - TL.winStart);
+  const left = ((s - TL.winStart) / span) * 100;
+  const width = Math.max(2.2, ((e - s) / span) * 100);
+  hook.style.left = `${Math.max(0, Math.min(97, left)).toFixed(3)}%`;
+  hook.style.width = `${Math.min(100 - Math.max(0, left), width).toFixed(3)}%`;
+  hook.title = `Hook 5 detik: ${fmtDurDec(s)} – ${fmtDurDec(e)} (geser untuk pindah)`;
+}
+
+function tlRenderSegs() {
+  const box = $('tl-segs');
+  if (!box) return;
+  box.innerHTML = '';
+  const compiled = edIsCompiled();
+  const list = compiled
+    ? ED.segments.map((sg, i) => ({ s: sg.s, e: sg.e, idx: i, label: `#${i + 1} · ${(sg.e - sg.s).toFixed(1)}d` }))
+    : [{ s: ED.start_s, e: ED.end_s, idx: -1, label: `Klip · ${Math.max(0, ED.end_s - ED.start_s).toFixed(1)} dtk` }];
+  const span = Math.max(0.1, TL.winEnd - TL.winStart);
+  for (const item of list) {
+    const left = ((item.s - TL.winStart) / span) * 100;
+    const width = ((item.e - item.s) / span) * 100;
+    const isActive = compiled ? item.idx === TL.selSeg : true;
+    const segEl = el('div', {
+      class: `tl-seg${isActive ? ' active' : ''}`,
+      'data-idx': String(item.idx),
+      style: `left:${left.toFixed(3)}%;width:${Math.max(1.2, width).toFixed(3)}%`,
+      title: `${fmtDurDec(item.s)} – ${fmtDurDec(item.e)} (${(item.e - item.s).toFixed(1)} dtk)`,
+    },
+    el('span', { class: 'tl-h l', 'data-edge': 'l', title: 'Tarik tepi kiri untuk potong/perpanjang awal' }),
+    el('span', { class: 'tl-seg-lbl tnum' }, item.label),
+    el('span', { class: 'tl-h r', 'data-edge': 'r', title: 'Tarik tepi kanan untuk potong/perpanjang akhir' }));
+    box.append(segEl);
+  }
+  const delBtn = $('tl-del-seg');
+  const rstBtn = $('tl-reset-segs');
+  if (delBtn) delBtn.classList.toggle('hidden', !compiled || ED.segments.length <= 1);
+  if (rstBtn) rstBtn.classList.toggle('hidden', !compiled);
+}
+
+function tlUpdatePlayhead() {
+  const ph = $('tl-playhead');
+  if (!ph || !ED.clip) return;
+  const v = $('ed-video');
+  const fallback = (ED.timeline[ED.curSeg] && ED.timeline[ED.curSeg].s) ?? ED.start_s;
+  const srcT = (v.readyState >= 1 && Number.isFinite(v.currentTime)) ? v.currentTime : fallback;
+  const pct = tlTimeToPct(srcT);
+  ph.style.left = `${pct.toFixed(3)}%`;
+  const tc = $('tl-timecode');
+  if (tc) {
+    const rel = edRel();
+    const tot = edTotalDur();
+    tc.textContent = `${fmtDurDec(rel)} / ${fmtDurDec(tot)} · Sumber ${fmtDurDec(srcT)}`;
+  }
+}
+
+function tlRender(recalcWindow = false) {
+  if (!ED.clip || !$('ed-timeline')) return;
+  if (recalcWindow || TL.winEnd <= TL.winStart) {
+    const { ws, we } = tlCalcWindow();
+    TL.winStart = ws;
+    TL.winEnd = we;
+  }
+  const track = $('tl-track');
+  track.style.width = `${TL.zoom * 100}%`;
+  tlRenderRuler();
+  tlRenderSegs();
+  tlRenderHook();
+  tlRenderCaps();
+  tlDrawHeatmap();
+  tlUpdatePlayhead();
+}
+
+function tlSplitAtPlayhead() {
+  if (!ED.clip) return;
+  const v = $('ed-video');
+  const srcT = Math.round((Number(v.currentTime) || 0) * 100) / 100;
+  if (!edIsCompiled()) {
+    if (srcT < ED.start_s + 0.8 || srcT > ED.end_s - 0.8) {
+      return toast('Pindahkan garis merah (playhead) ke dalam klip (min. 0.8 dtk dari tepi) untuk memotong.', true);
+    }
+    ED.segments = [
+      { s: ED.start_s, e: srcT, note: 'Bagian 1' },
+      { s: srcT, e: ED.end_s, note: 'Bagian 2' },
+    ];
+    TL.selSeg = 1;
+    edOnRangeUpdated(1, srcT);
+    toast('Klip dipotong menjadi 2 segmen! Klik segmen lalu "Hapus segmen" untuk membuang bagian yang tidak perlu.');
+    return;
+  }
+  if (ED.segments.length >= 30) return toast('Maksimal 30 potongan segmen.', true);
+  const idx = ED.segments.findIndex((sg) => srcT >= sg.s + 0.8 && srcT <= sg.e - 0.8);
+  if (idx < 0) {
+    return toast('Pindahkan garis merah (playhead) ke dalam salah satu segmen (min. 0.8 dtk dari tepi) untuk memotong.', true);
+  }
+  const orig = ED.segments[idx];
+  const leftSeg = { s: orig.s, e: srcT, note: orig.note || `Bagian ${idx + 1}` };
+  const rightSeg = { s: srcT, e: orig.e, note: `Bagian ${idx + 2}` };
+  ED.segments.splice(idx, 1, leftSeg, rightSeg);
+  TL.selSeg = idx + 1;
+  edOnRangeUpdated(idx + 1, srcT);
+  toast(`Segmen #${idx + 1} dipotong di ${fmtDurDec(srcT)}.`);
+}
+
+function tlDeleteSelectedSeg() {
+  if (!ED.clip || !edIsCompiled() || ED.segments.length <= 1) return;
+  const idx = Math.max(0, Math.min(ED.segments.length - 1, TL.selSeg));
+  const remDur = ED.segments.reduce((acc, sg, i) => (i === idx ? acc : acc + (sg.e - sg.s)), 0);
+  if (remDur < 1.5) return toast('Total durasi potongan minimal 1.5 detik.', true);
+  ED.segments.splice(idx, 1);
+  TL.selSeg = Math.min(idx, ED.segments.length - 1);
+  edOnRangeUpdated(TL.selSeg);
+  toast(`Segmen #${idx + 1} dihapus.`);
+}
+
+function tlResetSegments() {
+  if (!ED.clip || !edIsCompiled()) return;
+  const lim = edSourceDur();
+  let s = Math.min(...ED.segments.map((x) => x.s));
+  let e = Math.max(...ED.segments.map((x) => x.e));
+  if (e - s < 3.0) {
+    e = Math.min(lim, s + 3.0);
+    if (e - s < 3.0) s = Math.max(0, e - 3.0);
+  }
+  ED.segments = [];
+  ED.start_s = Math.round(s * 100) / 100;
+  ED.end_s = Math.round(e * 100) / 100;
+  TL.selSeg = 0;
+  edOnRangeUpdated(null, ED.start_s);
+  toast('Semua potongan digabung kembali menjadi 1 klip utuh.');
+}
+
+function tlSetupInteractions() {
+  const track = $('tl-track');
+  if (!track) return;
+
+  $('tl-play').onclick = () => $('ed-play').click();
+  $('tl-split').onclick = tlSplitAtPlayhead;
+  $('tl-del-seg').onclick = tlDeleteSelectedSeg;
+  $('tl-reset-segs').onclick = tlResetSegments;
+
+  document.querySelectorAll('#tl-zoom button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      TL.zoom = Number(btn.dataset.z) || 1;
+      document.querySelectorAll('#tl-zoom button').forEach((b) => b.classList.toggle('on', b === btn));
+      tlRender(false);
+    });
+  });
+
+  track.addEventListener('pointerdown', (ev) => {
+    if (!ED.clip) return;
+    const handle = ev.target.closest('.tl-h');
+    const hookEl = ev.target.closest('#tl-hook');
+    const segEl = ev.target.closest('.tl-seg');
+    const capEl = ev.target.closest('.tl-cap-chip');
+    if (capEl) return; // ditangani onclick chip caption
+
+    ev.preventDefault();
+    const v = $('ed-video');
+    v.pause();
+
+    if (handle && segEl) {
+      const idx = Number(segEl.dataset.idx);
+      const edge = handle.dataset.edge;
+      if (idx >= 0) TL.selSeg = idx;
+      handle.classList.add('dragging');
+      TL.drag = { type: edge === 'l' ? 'trim-l' : 'trim-r', idx, handleEl: handle, segEl, moved: false };
+      track.setPointerCapture(ev.pointerId);
+      return;
+    }
+
+    if (hookEl) {
+      const startT = tlClientXToTime(ev.clientX);
+      TL.drag = { type: 'hook', startT, origPeak: Number(ED.peak ?? ED.start_s), moved: false };
+      track.setPointerCapture(ev.pointerId);
+      return;
+    }
+
+    if (segEl) {
+      const idx = Number(segEl.dataset.idx);
+      if (idx >= 0 && idx !== TL.selSeg) {
+        TL.selSeg = idx;
+        tlRenderSegs();
+      }
+    }
+
+    // Scrub playhead di ruler / area video / segmen
+    TL.drag = { type: 'scrub', moved: false };
+    track.setPointerCapture(ev.pointerId);
+    tlSeekToSource(tlClientXToTime(ev.clientX));
+  });
+
+  track.addEventListener('pointermove', (ev) => {
+    if (!TL.drag || !ED.clip) return;
+    const d = TL.drag;
+    d.moved = true;
+    const srcD = edSourceDur();
+    const t = tlClientXToTime(ev.clientX);
+
+    if (d.type === 'scrub') {
+      tlSeekToSource(t);
+      return;
+    }
+
+    if (d.type === 'hook') {
+      const dt = t - d.startT;
+      const np = Math.round(Math.max(0, Math.min(Math.max(0, srcD - 1), d.origPeak + dt)) * 100) / 100;
+      ED.peak = np;
+      $('ed-peak').value = np;
+      $('ed-peak-val').textContent = fmtDur(np);
+      tlRenderHook();
+      $('ed-video').currentTime = np;
+      tlUpdatePlayhead();
+      return;
+    }
+
+    const r = Math.round(t * 100) / 100;
+    if (d.idx < 0) {
+      // Single clip trim
+      if (d.type === 'trim-l') {
+        ED.start_s = Math.max(0, Math.min(ED.end_s - 3.0, r));
+        $('ed-video').currentTime = ED.start_s;
+      } else {
+        ED.end_s = Math.min(srcD, Math.max(ED.start_s + 3.0, r));
+        $('ed-video').currentTime = ED.end_s;
+      }
+      $('ed-start-val').textContent = fmtDurDec(ED.start_s);
+      $('ed-end-val').textContent = fmtDurDec(ED.end_s);
+      $('ed-dur-badge').textContent = `${(ED.end_s - ED.start_s).toFixed(1)} dtk · sumber ${fmtDur(srcD)}`;
+    } else {
+      // Multi-segment trim
+      const sg = ED.segments[d.idx];
+      if (!sg) return;
+      const prev = ED.segments[d.idx - 1];
+      const next = ED.segments[d.idx + 1];
+      const minBound = prev ? prev.e : 0;
+      const maxBound = next ? next.s : srcD;
+      if (d.type === 'trim-l') {
+        sg.s = Math.max(minBound, Math.min(sg.e - 0.8, r));
+        $('ed-video').currentTime = sg.s;
+      } else {
+        sg.e = Math.min(maxBound, Math.max(sg.s + 0.8, r));
+        $('ed-video').currentTime = sg.e;
+      }
+      const tot = ED.segments.reduce((acc, x) => acc + (x.e - x.s), 0);
+      $('ed-dur-badge').textContent = `${ED.segments.length} potongan · total ${tot.toFixed(1)} dtk`;
+    }
+    tlRenderSegs();
+    tlUpdatePlayhead();
+  });
+
+  const finishDrag = () => {
+    if (!TL.drag) return;
+    const d = TL.drag;
+    TL.drag = null;
+    if (d.handleEl) d.handleEl.classList.remove('dragging');
+    if (!d.moved) return;
+    if (d.type === 'trim-l' || d.type === 'trim-r') {
+      const edgeT = d.idx < 0
+        ? (d.type === 'trim-l' ? ED.start_s : Math.max(ED.start_s, ED.end_s - 1.5))
+        : (d.type === 'trim-l' ? ED.segments[d.idx].s : Math.max(ED.segments[d.idx].s, ED.segments[d.idx].e - 1.5));
+      edOnRangeUpdated(d.idx >= 0 ? d.idx : null, edgeT);
+      tlRender(true);
+    } else if (d.type === 'hook') {
+      refreshLayout();
+      edRefreshWords();
+      tlRender(true);
+    }
+  };
+  track.addEventListener('pointerup', finishDrag);
+  track.addEventListener('pointercancel', finishDrag);
+
+  // Shortcut keyboard di Editor: Spasi untuk Putar/Jeda, panah kiri/kanan di timeline untuk geser ±1 dtk
+  window.addEventListener('keydown', (ev) => {
+    if (!$('view-editor').classList.contains('on') || !ED.clip) return;
+    if (!$('welcome-modal').classList.contains('hidden') || !$('update-modal').classList.contains('hidden')) return;
+    const ae = document.activeElement;
+    const isInput = ae && (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(ae.tagName) || ae.isContentEditable);
+    if (ev.code === 'Space' && !isInput) {
+      ev.preventDefault();
+      $('ed-play').click();
+    } else if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && ae === $('ed-timeline')) {
+      ev.preventDefault();
+      const delta = ev.key === 'ArrowRight' ? 1 : -1;
+      tlSeekToSource(($('ed-video').currentTime || 0) + delta);
+    }
+  });
+}
+tlSetupInteractions();
 
 document.querySelectorAll('[data-trim]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1353,10 +1815,14 @@ async function openEditor(cid) {
   ED.styleId = r.clip.caption_style_id || (r.style && r.style.id);
   ED.source = r.source || { width: 1920, height: 1080, duration_s: r.clip.end_s };
   ED.facecam = r.facecam || null;
+  ED.heatmap = Array.isArray(r.heatmap) ? r.heatmap : [];
   ED.start_s = Number(r.clip.start_s);
   ED.end_s = Number(r.clip.end_s);
   ED.segments = clipSegs(r.clip).map((x) => ({ s: Number(x.s), e: Number(x.e), note: x.note || '' }));
   ED.curSeg = 0;
+  TL.zoom = 1;
+  TL.selSeg = 0;
+  document.querySelectorAll('#tl-zoom button').forEach((b) => b.classList.toggle('on', b.dataset.z === '1'));
   let gc = {};
   try { gc = JSON.parse(r.clip.gaming_crop || '{}'); } catch { gc = {}; }
   ED.gamingCrop = {
@@ -1391,6 +1857,7 @@ async function openEditor(cid) {
     if (ED.timeline.length) v.currentTime = ED.timeline[0].s;
     edRenderDurUi();
     gcRenderBoxes();
+    tlRender(true);
     drawOverlay();
   };
   v.onloadeddata = () => { gcRenderBoxes(); drawOverlay(); };
@@ -1398,6 +1865,7 @@ async function openEditor(cid) {
   renderPresets();
   renderWords();
   fillCustomForm(edStyle());
+  tlRender(true);
   drawOverlay();
 }
 
@@ -1596,6 +2064,7 @@ function drawOverlay() {
   }
   $('ed-seek').value = t.toFixed(2);
   $('ed-time').textContent = `${fmtDur(t)} / ${fmtDur(dur)}`;
+  tlUpdatePlayhead();
   document.querySelectorAll('#ed-words input').forEach((inp) => {
     inp.classList.toggle('now', t >= Number(inp.dataset.s) && t < Number(inp.dataset.e));
   });
@@ -1636,8 +2105,17 @@ $('ed-play').onclick = () => {
     v.play().catch(() => {});
   } else v.pause();
 };
-$('ed-video').addEventListener('play', () => { $('ed-play').textContent = 'Jeda'; ED.raf = requestAnimationFrame(edLoop); });
-$('ed-video').addEventListener('pause', () => { $('ed-play').textContent = 'Putar'; cancelAnimationFrame(ED.raf); drawOverlay(); });
+$('ed-video').addEventListener('play', () => {
+  $('ed-play').textContent = 'Jeda';
+  if ($('tl-play')) $('tl-play').textContent = '⏸ Jeda';
+  ED.raf = requestAnimationFrame(edLoop);
+});
+$('ed-video').addEventListener('pause', () => {
+  $('ed-play').textContent = 'Putar';
+  if ($('tl-play')) $('tl-play').textContent = '▶ Putar';
+  cancelAnimationFrame(ED.raf);
+  drawOverlay();
+});
 $('ed-video').addEventListener('seeked', drawOverlay);
 $('ed-seek').addEventListener('input', () => {
   const m = edMapRelToSrc(Number($('ed-seek').value));
@@ -1646,7 +2124,7 @@ $('ed-seek').addEventListener('input', () => {
   $('ed-video').currentTime = m.srcT;
 });
 ['ed-title', 'ed-title-ov', 'ed-subs'].forEach((id) => $(id).addEventListener('input', drawOverlay));
-window.addEventListener('resize', () => { gcRenderBoxes(); drawOverlay(); });
+window.addEventListener('resize', () => { gcRenderBoxes(); tlRender(false); drawOverlay(); });
 
 function renderWords() {
   const box = $('ed-words');
@@ -1674,11 +2152,13 @@ function renderWords() {
         copy.classList.toggle('edited', inp.classList.contains('edited'));
         copy.classList.toggle('deleted', inp.classList.contains('deleted'));
       }
+      tlRenderCaps();
       drawOverlay();
     });
     fit(); mark();
     box.append(inp);
   }
+  tlRenderCaps();
 }
 $('ed-reset').onclick = () => { ED.overrides = {}; renderWords(); drawOverlay(); };
 $('ed-tr-btn').onclick = async () => {
@@ -1856,7 +2336,7 @@ function edPayload() {
     format: ED.format, face_tracking: $('ed-face').checked, gaming_split: gcSplit(), gaming_crop: ED.gamingCrop,
     hook_clip_on: $('ed-hook-clip').checked, peak_s: ED.peak, format_options: ED.formatOptions,
     start_s: ED.start_s, end_s: ED.end_s,
-    ...(edIsCompiled() ? { segments: ED.segments } : {}),
+    segments: edIsCompiled() ? ED.segments : [],
   };
 }
 
@@ -2104,14 +2584,100 @@ $('yt-update').onclick = async () => {
   loadYtdlp();
 };
 
-// ---------- Pengaturan: auto-update Klipku di dalam aplikasi ----------
+// ---------- Pengaturan: auto-update Klipku & Notifikasi Changelog ----------
 
-const APP_UP = { info: null, dl: null, timer: null };
+const APP_UP = { info: null, dl: null, timer: null, autoShown: false, pendingModal: false };
 
 function fmtSize(bytes) {
   if (!bytes) return '0 KB';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fmtReleaseDate(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch { return ''; }
+}
+
+function appendInlineMd(parent, text) {
+  // Parser inline aman tanpa innerHTML: dukung **tebal** dan `kode`
+  const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) parent.append(document.createTextNode(text.slice(last, m.index)));
+    const tok = m[0];
+    if (tok.startsWith('**') && tok.endsWith('**')) {
+      parent.append(el('b', {}, tok.slice(2, -2)));
+    } else if (tok.startsWith('`') && tok.endsWith('`')) {
+      parent.append(el('code', { class: 'rn-code' }, tok.slice(1, -1)));
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+}
+
+function renderReleaseNotes(md, container) {
+  if (!container) return;
+  container.innerHTML = '';
+  const raw = String(md || '').trim();
+  if (!raw) {
+    container.append(el('p', { class: 'rn-p hint' }, 'Pembaruan fitur dan perbaikan stabilitas terbaru dari Klipku.'));
+    return;
+  }
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let ul = null;
+  const closeList = () => { ul = null; };
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) { closeList(); continue; }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+      closeList();
+      container.append(el('hr', { class: 'rn-hr' }));
+      continue;
+    }
+    const hMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (hMatch) {
+      closeList();
+      const h = el('h4', { class: 'rn-h' });
+      appendInlineMd(h, hMatch[1].trim());
+      container.append(h);
+      continue;
+    }
+    const liMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (liMatch) {
+      if (!ul) {
+        ul = el('ul', { class: 'rn-ul' });
+        container.append(ul);
+      }
+      const li = el('li');
+      appendInlineMd(li, liMatch[1].trim());
+      ul.append(li);
+      continue;
+    }
+    closeList();
+    const p = el('p', { class: 'rn-p' });
+    appendInlineMd(p, line);
+    container.append(p);
+  }
+}
+
+function openUpdateModal() {
+  if (!APP_UP.info) return;
+  APP_UP.pendingModal = false;
+  renderAppUpdate();
+  $('update-modal').classList.remove('hidden');
+}
+
+function closeUpdateModal(dismissVersion = false) {
+  $('update-modal').classList.add('hidden');
+  if (dismissVersion && APP_UP.info && APP_UP.info.latest) {
+    try { localStorage.setItem('klipku_dismissed_update', APP_UP.info.latest); } catch { /* abaikan */ }
+  }
 }
 
 function renderAppUpdate() {
@@ -2120,6 +2686,8 @@ function renderAppUpdate() {
   const st = $('app-ver-status');
   const dlBtn = $('app-download-update');
   const instBtn = $('app-install-update');
+  const showNotesBtn = $('app-show-notes');
+  const inlineNotes = $('app-notes-box');
   const box = $('app-up-box');
   const txt = $('app-up-text');
   const pct = $('app-up-pct');
@@ -2159,6 +2727,20 @@ function renderAppUpdate() {
     }
   }
 
+  if (showNotesBtn) {
+    const canShowNotes = Boolean(info && (info.notes || hasUp));
+    showNotesBtn.classList.toggle('hidden', !canShowNotes);
+    showNotesBtn.textContent = hasUp ? 'Apa yang baru?' : 'Catatan versi ini';
+  }
+  if (inlineNotes) {
+    const showInline = Boolean(info && hasUp && info.notes);
+    inlineNotes.classList.toggle('hidden', !showInline);
+    if (showInline && inlineNotes.dataset.ver !== info.latest) {
+      inlineNotes.dataset.ver = info.latest;
+      renderReleaseNotes(info.notes, inlineNotes);
+    }
+  }
+
   dlBtn.classList.toggle('hidden', !hasUp || busy || ready);
   if (hasUp) {
     dlBtn.textContent = info.can_download
@@ -2170,31 +2752,98 @@ function renderAppUpdate() {
   $('app-check-update').disabled = busy;
 
   const showBox = busy || ready || dl.state === 'error';
-  box.classList.toggle('hidden', !showBox);
-  cancelBtn.classList.toggle('hidden', dl.state !== 'downloading');
+  let statusMsg = '';
+  let statusCls = 'hint';
+  let pctStr = '';
+  let barW = '0%';
   if (dl.state === 'downloading') {
     const prog = dl.total ? `${fmtSize(dl.bytes || 0)} / ${fmtSize(dl.total)}` : fmtSize(dl.bytes || 0);
-    txt.textContent = `${isPatch ? 'Mengunduh update cepat' : 'Mengunduh Klipku'} v${dl.version} · ${prog}`;
-    txt.className = 'hint';
-    pct.textContent = `${Math.floor(dl.pct || 0)}%`;
-    bar.style.width = `${dl.pct || 0}%`;
+    statusMsg = `${isPatch ? 'Mengunduh update cepat' : 'Mengunduh Klipku'} v${dl.version} · ${prog}`;
+    pctStr = `${Math.floor(dl.pct || 0)}%`;
+    barW = `${dl.pct || 0}%`;
   } else if (dl.state === 'verifying') {
-    txt.textContent = `Memverifikasi checksum SHA256 v${dl.version}…`;
-    txt.className = 'hint';
-    pct.textContent = '99%';
-    bar.style.width = '99%';
+    statusMsg = `Memverifikasi checksum SHA256 v${dl.version}…`;
+    pctStr = '99%';
+    barW = '99%';
   } else if (ready) {
-    txt.textContent = dl.mode === 'patch'
+    statusMsg = dl.mode === 'patch'
       ? `Update cepat v${dl.version} terpasang (terverifikasi SHA256). Klik Restart sekarang untuk memakai versi baru.`
       : `Klipku v${dl.version} siap dipasang (terverifikasi SHA256).`;
-    txt.className = 'ok hint';
-    pct.textContent = '100%';
-    bar.style.width = '100%';
+    statusCls = 'ok hint';
+    pctStr = '100%';
+    barW = '100%';
   } else if (dl.state === 'error') {
-    txt.textContent = dl.error || 'Unduhan pembaruan gagal.';
-    txt.className = 'bad hint';
-    pct.textContent = '';
-    bar.style.width = '0%';
+    statusMsg = dl.error || 'Unduhan pembaruan gagal.';
+    statusCls = 'bad hint';
+  }
+
+  box.classList.toggle('hidden', !showBox);
+  cancelBtn.classList.toggle('hidden', dl.state !== 'downloading');
+  if (showBox) {
+    txt.textContent = statusMsg;
+    txt.className = statusCls;
+    pct.textContent = pctStr;
+    bar.style.width = barW;
+  }
+
+  // Sinkronkan Modal Notifikasi Update (#update-modal)
+  if (info && $('update-modal')) {
+    const verLabel = hasUp ? `v${info.current} → v${info.latest}` : `v${info.current} · Terbaru`;
+    $('um-badge').textContent = verLabel;
+    $('um-date').textContent = fmtReleaseDate(info.published_at);
+    $('um-title').textContent = hasUp
+      ? (info.name && info.name !== `v${info.latest}` ? info.name : `Pembaruan Klipku v${info.latest}`)
+      : (info.name || `Catatan Rilis Klipku v${info.current}`);
+    const metaParts = [];
+    if (hasUp) {
+      metaParts.push(info.update_mode === 'patch' ? 'Update cepat (tanpa installer)' : 'Installer penuh');
+      if (info.asset_size) metaParts.push(fmtSize(info.asset_size));
+      metaParts.push('Terverifikasi SHA256');
+    } else {
+      metaParts.push('Kamu sudah memakai versi terbaru Klipku.');
+    }
+    $('um-meta').textContent = metaParts.join(' · ');
+
+    const notesEl = $('um-notes');
+    const notesKey = `${info.latest || info.current}:${(info.notes || '').length}`;
+    if (notesEl.dataset.key !== notesKey) {
+      notesEl.dataset.key = notesKey;
+      renderReleaseNotes(info.notes, notesEl);
+    }
+
+    const umBox = $('um-prog-box');
+    umBox.classList.toggle('hidden', !showBox);
+    $('um-prog-cancel').classList.toggle('hidden', dl.state !== 'downloading');
+    if (showBox) {
+      $('um-prog-text').textContent = statusMsg;
+      $('um-prog-text').className = statusCls;
+      $('um-prog-pct').textContent = pctStr;
+      $('um-prog-bar').style.width = barW;
+    }
+
+    const actBtn = $('um-action');
+    const laterBtn = $('um-later');
+    if (ready) {
+      actBtn.classList.remove('hidden');
+      actBtn.disabled = false;
+      actBtn.textContent = dl.mode === 'patch' ? 'Restart sekarang' : 'Pasang & restart';
+      laterBtn.textContent = 'Nanti aja';
+    } else if (busy) {
+      actBtn.classList.remove('hidden');
+      actBtn.disabled = true;
+      actBtn.textContent = dl.state === 'verifying' ? 'Memverifikasi…' : `Mengunduh ${Math.floor(dl.pct || 0)}%`;
+      laterBtn.textContent = 'Tutup (lanjut di latar)';
+    } else if (hasUp) {
+      actBtn.classList.remove('hidden');
+      actBtn.disabled = false;
+      actBtn.textContent = info.can_download
+        ? (info.update_mode === 'patch' ? 'Update cepat sekarang' : 'Update sekarang')
+        : 'Buka rilis ↗';
+      laterBtn.textContent = 'Nanti aja';
+    } else {
+      actBtn.classList.add('hidden');
+      laterBtn.textContent = 'Tutup';
+    }
   }
 }
 
@@ -2230,9 +2879,21 @@ async function checkAppUpdate(silent = false) {
     if (r.download) APP_UP.dl = r.download;
     renderAppUpdate();
     if (APP_UP.dl && (APP_UP.dl.state === 'downloading' || APP_UP.dl.state === 'verifying')) pollAppUpdate();
-    if (!silent) {
-      if (r.has_update && r.latest) toast(`Versi baru Klipku v${r.latest} tersedia!`);
-      else if (!r.latest) toast(`Klipku v${r.current}. ${r.message || ''}`);
+
+    if (r.has_update && r.latest) {
+      if (!silent) {
+        openUpdateModal();
+      } else if (!APP_UP.autoShown) {
+        let dismissed = null;
+        try { dismissed = localStorage.getItem('klipku_dismissed_update'); } catch { dismissed = null; }
+        if (dismissed !== r.latest) {
+          APP_UP.autoShown = true;
+          if ($('welcome-modal').classList.contains('hidden')) openUpdateModal();
+          else APP_UP.pendingModal = true;
+        }
+      }
+    } else if (!silent) {
+      if (!r.latest) toast(`Klipku v${r.current}. ${r.message || ''}`);
       else toast(`Klipku sudah versi terbaru (v${r.current}).`);
     }
   } catch (e) {
@@ -2248,8 +2909,7 @@ async function checkAppUpdate(silent = false) {
   }
 }
 
-$('app-check-update').onclick = () => checkAppUpdate(false);
-$('app-download-update').onclick = async () => {
+async function startAppUpdateDownload() {
   if (!APP_UP.info) return;
   if (!APP_UP.info.can_download) {
     if (APP_UP.info.url && K) K.openExternal(APP_UP.info.url);
@@ -2260,16 +2920,18 @@ $('app-download-update').onclick = async () => {
     renderAppUpdate();
     pollAppUpdate();
   } catch (e) { toast(e.message, true); }
-};
-$('app-up-cancel').onclick = async () => {
+}
+
+async function cancelAppUpdateDownload() {
   try {
     APP_UP.dl = await api('/engine/app-update/cancel', { method: 'POST' });
     clearTimeout(APP_UP.timer);
     renderAppUpdate();
     toast('Unduhan update dibatalkan.');
   } catch (e) { toast(e.message, true); }
-};
-$('app-install-update').onclick = async () => {
+}
+
+async function applyAppUpdateInstall() {
   const dl = APP_UP.dl;
   if (!dl || !K) return;
   if (ACTIVE_ID && !confirm('Sedang ada proses video berjalan. Tutup Klipku dan pasang update sekarang?')) return;
@@ -2283,7 +2945,33 @@ $('app-install-update').onclick = async () => {
     toast('Menutup Klipku dan menjalankan installer pembaruan…');
     await K.installUpdate(dl.installer_path);
   } catch (e) { toast(e.message, true); }
+}
+
+$('app-check-update').onclick = () => checkAppUpdate(false);
+$('app-show-notes').onclick = () => openUpdateModal();
+$('app-download-update').onclick = startAppUpdateDownload;
+$('app-up-cancel').onclick = cancelAppUpdateDownload;
+$('app-install-update').onclick = applyAppUpdateInstall;
+
+$('um-close').onclick = () => closeUpdateModal(false);
+$('um-later').onclick = () => {
+  const busy = APP_UP.dl && (APP_UP.dl.state === 'downloading' || APP_UP.dl.state === 'verifying');
+  closeUpdateModal(!busy && Boolean(APP_UP.info && APP_UP.info.has_update));
 };
+$('um-github').onclick = () => {
+  if (APP_UP.info && APP_UP.info.url && K) K.openExternal(APP_UP.info.url);
+};
+$('um-prog-cancel').onclick = cancelAppUpdateDownload;
+$('um-action').onclick = () => {
+  const dl = APP_UP.dl || { state: 'idle' };
+  const ready = dl.state === 'ready' && (dl.mode === 'patch' || Boolean(dl.installer_path));
+  if (ready) applyAppUpdateInstall();
+  else startAppUpdateDownload();
+};
+$('update-modal').addEventListener('click', (ev) => {
+  if (ev.target === $('update-modal')) closeUpdateModal(false);
+});
+
 // ---------- v2.0: 3 Tema (Obsidian Dark · Liquid Glass · Studio Light) & Tab Studio ----------
 
 function applyTheme(theme, persist = false) {
@@ -2348,6 +3036,10 @@ document.querySelectorAll('#st-tabs .tab-btn').forEach((b) => {
 });
 
 $('side-update').onclick = () => {
+  if (APP_UP.info && (APP_UP.info.has_update || (APP_UP.dl && APP_UP.dl.state !== 'idle'))) {
+    openUpdateModal();
+    return;
+  }
   show('settings');
   setSettingsTab('engine');
   setTimeout(() => {
@@ -2417,6 +3109,9 @@ async function finishWelcome() {
     try { localStorage.setItem('klipku_welcome_seen', '1'); } catch { /* abaikan */ }
     try { await api('/settings', { method: 'PUT', body: { welcome_seen: true } }); } catch { /* abaikan */ }
   }
+  if (APP_UP.pendingModal && APP_UP.info && APP_UP.info.has_update) {
+    setTimeout(openUpdateModal, 300);
+  }
 }
 
 $('wl-yt').onclick = () => {
@@ -2434,7 +3129,9 @@ $('welcome-modal').addEventListener('click', (ev) => {
   if (ev.target === $('welcome-modal') && !WL.gate) finishWelcome();
 });
 window.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && !$('welcome-modal').classList.contains('hidden') && !WL.gate) finishWelcome();
+  if (ev.key !== 'Escape') return;
+  if (!$('update-modal').classList.contains('hidden')) { closeUpdateModal(false); return; }
+  if (!$('welcome-modal').classList.contains('hidden') && !WL.gate) finishWelcome();
 });
 
 async function checkWelcome() {
@@ -2462,6 +3159,13 @@ async function init() {
       const h = await api('/health');
       APP_VERSION = h.app;
       $('ver').textContent = `v${h.app}`;
+      try {
+        const prev = localStorage.getItem('klipku_last_seen_ver');
+        if (prev && prev !== h.app) {
+          toast(`Klipku berhasil diperbarui ke v${h.app}! Cek detail perubahan di Pengaturan → Mesin & Update.`);
+        }
+        localStorage.setItem('klipku_last_seen_ver', h.app);
+      } catch { /* abaikan */ }
       await refreshRunNote();
       loadStyles();
       updateMoreSummary();

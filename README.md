@@ -8,13 +8,13 @@
 
   <p>
     <a href="https://github.com/creative273/klipku/releases/latest">
-      <img src="https://img.shields.io/badge/Download-Windows%20x64%20(v2.0.0)-F5B301?style=for-the-badge&logo=windows&logoColor=140E00" alt="Download Windows x64" />
+      <img src="https://img.shields.io/badge/Download-Windows%20x64%20(v2.1.2)-F5B301?style=for-the-badge&logo=windows&logoColor=140E00" alt="Download Windows x64" />
     </a>
     <a href="https://github.com/creative273/klipku/releases/latest">
-      <img src="https://img.shields.io/badge/Download-macOS%20arm64%20%2F%20x64%20(v2.0.0)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS" />
+      <img src="https://img.shields.io/badge/Download-macOS%20arm64%20%2F%20x64%20(v2.1.2)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS" />
     </a>
-    <a href="https://www.youtube.com/@misterisia?sub_confirmation=1">
-      <img src="https://img.shields.io/badge/YouTube-@misterisia-EF4444?style=for-the-badge&logo=youtube&logoColor=white" alt="Subscribe YouTube @misterisia" />
+    <a href="https://www.youtube.com/@klipku.studio?sub_confirmation=1">
+      <img src="https://img.shields.io/badge/YouTube-@klipku.studio-EF4444?style=for-the-badge&logo=youtube&logoColor=white" alt="Subscribe YouTube @klipku.studio" />
     </a>
     <a href="https://saweria.co/rayacill">
       <img src="https://img.shields.io/badge/Dukung-Saweria-14B8A6?style=for-the-badge&logo=buymeacoffee&logoColor=white" alt="Dukung via Saweria" />
@@ -73,10 +73,10 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 - **AI + Heatmap Most Replayed YouTube** — Menggabungkan data grafik *Most Replayed* YouTube dengan analisis AI (**Gemini** window besar 18.000 kata, **Groq**, **OpenRouter** + muat daftar model otomatis dari API key) lengkap dengan skor **Hook · Flow · Value** dan judul hook gaya AIDA.
 - **Terjemahan Subtitle Otomatis (Buat Klip & Editor)** — Terjemahkan subtitle karaoke otomatis ke **Indonesia, Inggris, Melayu, Jepang, atau Korea** sambil tetap menjaga highlight per kata & bisa diedit manual.
 - **Fokus Momen AI, Mode Kompilasi, & Hook 5 Detik di Depan** — Arahkan AI mencari momen spesifik, jahit potongan jadi 1 klip kompilasi, atau taruh 5 detik klimaks di awal klip untuk menahan penonton.
-- **Editor Studio 4-Tab + Cek Hasil Render FFmpeg & Ekspor Multi-Format** — Perpanjang/pangkas durasi (`±2s`, `±5s`, `±10s`, atau dari video), kontrol framing lengkap (*Otomatis / Fit / Fill*, latar Blur atau Warna Solid), *Area aman* TikTok/Reels, cek 1 frame render FFmpeg sungguhan, hingga antrekan ekspor banyak rasio & resolusi sekaligus.
+- **Visual Timeline Edit Video (ala CapCut Mini) & Editor Studio 4-Tab** — Tarik langsung handle awal/akhir klip atau segmen, tombol **`✂ Potong`** di playhead untuk buang jeda/salah ngomong, strip kata ucapan, kurva heatmap YouTube, marker **Hook 5 detik** yang bisa digeser, zoom `1×/2×/4×`, kontrol framing (*Otomatis / Fit / Fill*), *Area aman*, cek frame render FFmpeg sungguhan, hingga ekspor multi-format.
 - **Mode Gaming: Auto Facecam & Crop Manual + Live Preview** — Deteksi kotak webcam otomatis *atau* pilih sendiri area **Facecam (atas)** dan **Gameplay (bawah)** dengan kotak geser/resize interaktif, plus 1 klik terapkan ke semua klip sesi.
 - **Transkrip Online Super Cepat atau 100% Offline** — Pakai **Groq Whisper** (gratis & kencang) atau jalankan **Faster-Whisper offline** langsung di CPU laptop tanpa internet dan tanpa API key.
-- **Cookies YouTube & Update Cepat Tanpa Installer (~207 KB)** — Atur `cookies.txt` atau baca dari browser langsung di Pengaturan bila YouTube meminta verifikasi login. Update versi baru cukup 1 klik **Update cepat** (~207 KB) langsung dari dalam aplikasi, terverifikasi SHA256.
+- **Cookies YouTube, Notifikasi Update + Changelog, & Hot-Patch (~222 KB)** — Atur `cookies.txt` atau baca dari browser langsung di Pengaturan bila YouTube meminta verifikasi login. Saat versi baru rilis, muncul pop-up **"Apa yang baru"** lengkap dengan 1 klik **Update cepat** (~222 KB) tanpa installer, terverifikasi SHA256.
 
 <p align="center">
   <img src="docs/screenshots/gaming-crop.png" alt="Klipku v2.0 Studio Editor — Mode Crop Manual Format Gaming dengan Live Preview 9:16" width="94%" />
@@ -105,16 +105,16 @@ Resolusi output tersedia mulai dari **720p**, **1080p**, **2K**, hingga **4K**.
 ### 1. Download & Install
 Buka halaman **[Releases](https://github.com/creative273/klipku/releases/latest)** (atau tab **[Actions](https://github.com/creative273/klipku/actions)** untuk build terbaru). Semua mesin Python, FFmpeg, Deno, dan model deteksi wajah sudah ikut di dalam paket — tidak perlu install apa pun lagi.
 
-> **Sudah pakai Klipku v1.5.0+?** Kamu bisa langsung update ke **v2.0.0** lewat **Pengaturan → Mesin & Update → Cek versi terbaru → Update cepat** (~207 KB tanpa installer).
+> **Sudah pakai Klipku v1.5.0+?** Kamu bisa langsung update ke **v2.1.2** lewat **Pengaturan → Mesin & Update → Cek versi terbaru → Update cepat** (~222 KB tanpa installer).
 
 **Windows**
-1. Unduh **`Klipku-Setup-2.0.0-win-x64.exe`** lalu jalankan installer seperti biasa.
+1. Unduh **`Klipku-Setup-2.1.2-win-x64.exe`** lalu jalankan installer seperti biasa.
 2. > **Catatan Microsoft Edge & Windows SmartScreen:** Karena aplikasi ini gratis & open-source (belum menggunakan sertifikat *Code Signing* berbayar), browser/Windows mungkin menahan file `.exe` versi baru:
    > - **Di Microsoft Edge** (*"isn't commonly downloaded"*): arahkan kursor ke file di daftar Downloads → klik ikon titik tiga **`...`** → **Keep** → **Show more** → **Keep anyway**.
    > - **Saat installer dibuka** (*"Windows protected your PC"*): klik **More info** → **Run anyway**.
 
 **macOS (Apple Silicon / Intel)**
-1. Unduh **`Klipku-2.0.0-mac-arm64.dmg`** (Apple Silicon) atau **`Klipku-2.0.0-mac-x64.dmg`** (Intel). Tersedia juga file `.zip` sebagai alternatif.
+1. Unduh **`Klipku-2.1.2-mac-arm64.dmg`** (Apple Silicon) atau **`Klipku-2.1.2-mac-x64.dmg`** (Intel). Tersedia juga file `.zip` sebagai alternatif.
 2. Buka DMG lalu seret **Klipku.app** ke folder **Applications**.
 3. > **Catatan Gatekeeper:** Build open-source ini belum di-notarisasi dengan sertifikat Developer ID berbayar. Jika macOS menolak membuka aplikasi, jalankan di Terminal: `xattr -dr com.apple.quarantine /Applications/Klipku.app`, lalu buka Klipku lagi. API key disimpan di **macOS Keychain**.
 
@@ -164,7 +164,7 @@ Buka menu **Pengaturan → AI & Transkrip** di dalam Klipku:
 
 Klipku dibagikan gratis untuk siapa pun yang terbantu. Kalau aplikasi ini bermanfaat buat kontenmu, kamu bisa bantu kasih semangat untuk update fitur berikutnya lewat:
 
-- **Subscribe YouTube:** [youtube.com/@misterisia](https://www.youtube.com/@misterisia?sub_confirmation=1)
+- **Subscribe YouTube:** [youtube.com/@klipku.studio](https://www.youtube.com/@klipku.studio?sub_confirmation=1)
 - **Traktir Seikhlasnya via Saweria:** [saweria.co/rayacill](https://saweria.co/rayacill)
 - **Kasih Star ⭐** di repo GitHub ini supaya makin banyak kreator yang nemu!
 

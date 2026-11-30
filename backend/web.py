@@ -29,11 +29,16 @@ UPLOADS = config.DATA / "uploads"
 async def prevent_token_referrer(request: Request, call_next):
     response = await call_next(request)
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
 @app.get("/web-info")
-def web_info():
+def web_info(request: Request):
+    fetch_site = (request.headers.get("sec-fetch-site") or "").lower()
+    if fetch_site and fetch_site not in ("same-origin", "none"):
+        raise HTTPException(403, "akses ditolak")
     return JSONResponse(
         {"url": "/api", "token": config.TOKEN},
         headers={"Cache-Control": "no-store"},

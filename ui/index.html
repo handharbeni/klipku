@@ -516,6 +516,51 @@
         </div>
       </div>
     </div>
+
+    <!-- Visual Timeline Edit Video (Mini CapCut) -->
+    <div class="tl-dock" id="ed-timeline" tabindex="0" aria-label="Timeline edit video">
+      <div class="tl-bar">
+        <div class="row wrap tl-acts">
+          <button type="button" class="ghost sm" id="tl-play" title="Putar / Jeda (Spasi)">▶ Putar</button>
+          <button type="button" class="ghost sm tl-cut" id="tl-split" title="Potong klip di posisi garis playhead">✂ Potong</button>
+          <button type="button" class="ghost sm hidden" id="tl-del-seg" title="Hapus segmen yang sedang dipilih">Hapus segmen</button>
+          <button type="button" class="ghost sm hidden" id="tl-reset-segs" title="Gabung kembali semua potongan menjadi 1 klip utuh">Gabung lagi</button>
+          <span class="tl-sep" aria-hidden="true"></span>
+          <span class="tl-tc tnum" id="tl-timecode">0:00.0 / 0:00.0</span>
+        </div>
+        <div class="row tl-right">
+          <span class="hint tl-hint-kb" id="tl-hint">Tarik tepi klip untuk trim · ✂ Potong untuk buang jeda</span>
+          <div class="seg tl-zoom" id="tl-zoom" role="radiogroup" aria-label="Zoom timeline">
+            <button type="button" data-z="1" class="on">1×</button>
+            <button type="button" data-z="2">2×</button>
+            <button type="button" data-z="4">4×</button>
+          </div>
+        </div>
+      </div>
+      <div class="tl-body">
+        <div class="tl-labels" aria-hidden="true">
+          <div class="tl-lbl-r">Waktu</div>
+          <div class="tl-lbl-v">Video</div>
+          <div class="tl-lbl-c">Ucapan</div>
+        </div>
+        <div class="tl-viewport" id="tl-viewport">
+          <div class="tl-track" id="tl-track">
+            <div class="tl-ruler" id="tl-ruler"></div>
+            <div class="tl-lane tl-video-lane" id="tl-video-lane">
+              <canvas class="tl-heat" id="tl-heat" aria-hidden="true"></canvas>
+              <div class="tl-segs" id="tl-segs"></div>
+              <div class="tl-hook hidden" id="tl-hook" title="Geser posisi Hook 5 detik di awal klip">
+                <span class="tl-hook-lbl">⚡ Hook 5d</span>
+              </div>
+            </div>
+            <div class="tl-lane tl-cap-lane" id="tl-cap-lane"></div>
+            <div class="tl-playhead" id="tl-playhead" aria-label="Playhead">
+              <span class="tl-ph-head"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- S11: History -->
@@ -699,12 +744,14 @@
             <b>Versi Klipku</b> <span id="app-ver-status" class="hint">Memuat versi…</span>
             <p class="hint">Unduh &amp; pasang pembaruan Klipku langsung dari dalam aplikasi (terverifikasi SHA256).</p>
           </div>
-          <div class="row">
+          <div class="row wrap">
+            <button class="ghost sm hidden" id="app-show-notes" type="button">Apa yang baru?</button>
             <button class="primary sm hidden" id="app-download-update" type="button">Update sekarang</button>
             <button class="primary sm hidden" id="app-install-update" type="button">Pasang &amp; restart</button>
             <button class="ghost sm" id="app-check-update" type="button">Cek versi terbaru</button>
           </div>
         </div>
+        <div class="up-notes-inline hidden" id="app-notes-box"></div>
         <div class="up-box hidden" id="app-up-box">
           <div class="row between">
             <span class="hint" id="app-up-text">Mengunduh pembaruan…</span>
@@ -747,7 +794,7 @@
         </span>
         <span class="sup-body">
           <b>Subscribe YouTube</b>
-          <small id="wl-yt-handle">@misterisia</small>
+          <small id="wl-yt-handle">@klipku.studio</small>
         </span>
         <span class="sup-pill" id="wl-yt-pill">Buka ↗</span>
       </button>
@@ -767,6 +814,50 @@
     <div class="wl-foot">
       <button type="button" class="primary wl-enter" id="wl-enter" disabled>Klik YouTube atau Saweria dulu</button>
       <button type="button" class="wl-skip" id="wl-skip" disabled>Sudah subscribe? Lanjut dalam 5d…</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Notifikasi Update & Changelog -->
+<div id="update-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="um-title">
+  <div class="modal-card um-card">
+    <div class="um-head">
+      <div class="row min0">
+        <img src="assets/logo-mark.svg" alt="Klipku" width="42" height="42" class="um-logo">
+        <div class="min0">
+          <div class="row wrap">
+            <span class="um-badge" id="um-badge">Update baru</span>
+            <span class="hint" id="um-date"></span>
+          </div>
+          <h2 id="um-title">Pembaruan Klipku Tersedia</h2>
+        </div>
+      </div>
+      <button type="button" class="ghost xs um-close" id="um-close" aria-label="Tutup">✕</button>
+    </div>
+    <p class="hint um-meta" id="um-meta"></p>
+
+    <div class="um-notes-wrap">
+      <div class="um-notes-hdr">Apa yang baru di versi ini</div>
+      <div class="um-notes" id="um-notes"></div>
+    </div>
+
+    <div class="up-box hidden" id="um-prog-box">
+      <div class="row between">
+        <span class="hint" id="um-prog-text">Mengunduh pembaruan…</span>
+        <div class="row">
+          <b class="tnum" id="um-prog-pct">0%</b>
+          <button class="ghost xs hidden" id="um-prog-cancel" type="button">Batal</button>
+        </div>
+      </div>
+      <span class="meter big"><span id="um-prog-bar"></span></span>
+    </div>
+
+    <div class="um-foot">
+      <button type="button" class="ghost sm" id="um-github">Catatan rilis ↗</button>
+      <div class="row">
+        <button type="button" class="ghost" id="um-later">Nanti aja</button>
+        <button type="button" class="primary" id="um-action">Update cepat</button>
+      </div>
     </div>
   </div>
 </div>
