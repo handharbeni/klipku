@@ -35,6 +35,7 @@ def init():
     if not exists:
         c.executescript(SCHEMA.read_text(encoding="utf-8"))
     _migrate(c)
+    c.executescript(SCHEMA.with_name("export_schema.sql").read_text(encoding="utf-8"))
     # sesi yang terputus karena app ditutup paksa: tandai error, jangan menggantung
     c.execute(
         "UPDATE sessions SET stage='error', error='App ditutup saat proses berjalan', updated_at=? "
@@ -53,6 +54,8 @@ def _migrate(c):
     if "heatmap" not in scols:
         c.execute("ALTER TABLE sessions ADD COLUMN heatmap TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(heatmap))")
     cols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
+    if "format_options" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN format_options TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(format_options))")
     if "title_overlay" not in cols:
         c.execute("ALTER TABLE clips ADD COLUMN title_overlay INTEGER NOT NULL DEFAULT 0 CHECK (title_overlay IN (0,1))")
     if "gaming_crop" not in cols:
@@ -142,14 +145,15 @@ def exec_(sql, args=()):
     c.commit()
 
 
-def update(table: str, id_: str, fields: dict, key: str = "id"):
+def update(table: str, id_: str, fields: dict, key: str = "id", *, transaction=None):
     if not fields:
         return
     fields = {**fields}
     if table in ("sessions", "clips", "caption_styles"):
         fields["updated_at"] = now()
     cols = ", ".join(f"{k}=?" for k in fields)
-    exec_(f"UPDATE {table} SET {cols} WHERE {key}=?", (*fields.values(), id_))
+    execute = exec_ if transaction is None else transaction.execute
+    execute(f"UPDATE {table} SET {cols} WHERE {key}=?", (*fields.values(), id_))
 
 
 # ---------- settings (key-value JSON) ----------
@@ -165,6 +169,9 @@ DEFAULT_SETTINGS = {
     "caption_style_id": "builtin-tegas-kuning",
     "whisper_model": "small",
     "watermark": {"mode": "off", "text": "", "position": "tr", "opacity": 0.85, "size": 0.18},
+    "cookies_mode": "off",
+    "cookies_browser": "firefox",
+    "theme": "dark",
     "welcome_seen": False,
 }
 

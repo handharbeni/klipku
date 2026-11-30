@@ -14,7 +14,7 @@ import subprocess
 
 import numpy as np
 
-from config import FFMPEG, NO_WINDOW, YUNET
+from config import FFMPEG, YUNET
 
 FPS = 8
 AW = 640                  # lebar frame analisis
@@ -29,11 +29,10 @@ MIN_COV = 0.45            # semua sisi kotak webcam harus tertutup garis tepi >=
 
 
 def _frames(src, start, dur, src_w, src_h, job, fps=FPS):
-    ah = int(round(AW * src_h / src_w / 2)) * 2
+    ah = max(2, int(round(AW * src_h / src_w / 2)) * 2)
     args = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
-            "-i", str(src), "-an", "-vf", (f"fps={fps}," if fps else "") + f"scale={AW}:{ah}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                         creationflags=NO_WINDOW)
+            "-i", str(src), "-an", "-vf", (f"fps={fps}," if fps else "") + f"scale={AW}:{ah},setsar=1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    p = job.spawn(args, stderr=subprocess.DEVNULL)
     size = AW * ah * 3
     i = 0
     try:
@@ -47,6 +46,7 @@ def _frames(src, start, dur, src_w, src_h, job, fps=FPS):
             i += 1
     finally:
         p.kill()
+        p.stdout.close()
         p.wait()
     job.check()
 

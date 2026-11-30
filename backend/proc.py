@@ -1,4 +1,5 @@
 """Menjalankan executable bundel (ffmpeg/ffprobe) tanpa shell, bisa dibatalkan."""
+from fractions import Fraction
 import json
 import re
 import subprocess
@@ -30,23 +31,22 @@ class Job:
             if self._proc and self._proc.poll() is None:
                 self._proc.kill()
 
-    def run(self, args, timeout=None, cwd=None, on_progress=None, total_s=None) -> str:
-        """Jalankan, kembalikan output. Raise RuntimeError kalau gagal.
-
-        on_progress(frac 0..1): untuk ffmpeg, tambahkan "-progress pipe:1 -nostats" di args;
-        baris out_time_us dibaca selama proses berjalan.
-        """
-        self.check()
+    def spawn(self, args, *, cwd=None, stderr=subprocess.STDOUT):
         with self._lock:
+            self.check()
             self._proc = subprocess.Popen(
                 [str(a) for a in args],
                 stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+                stderr=stderr,
                 stdin=subprocess.DEVNULL,
                 cwd=cwd,
                 creationflags=NO_WINDOW,
             )
-        p = self._proc
+            return self._proc
+
+    def run(self, args, timeout=None, cwd=None, on_progress=None, total_s=None) -> str:
+        """Jalankan dan baca progres FFmpeg dari out_time_us bila tersedia."""
+        p = self.spawn(args, cwd=cwd)
         progress_mode = "-progress" in [str(a) for a in args]
         tail = []
         deadline = time.time() + timeout if timeout else None
@@ -71,6 +71,7 @@ class Job:
                     del tail[:20]
             p.wait()
         finally:
+            p.stdout.close()
             if killer:
                 killer.cancel()
         if deadline and time.time() > deadline and p.returncode != 0:
@@ -82,10 +83,29 @@ class Job:
         return text
 
 
+def display_size(stream):
+    """Square-pixel raster after FFmpeg applies the stream display rotation."""
+    width, height = int(stream["width"]), int(stream["height"])
+    try:
+        sar = Fraction(stream.get("sample_aspect_ratio", "1:1").replace(":", "/"))
+    except (ValueError, ZeroDivisionError):
+        sar = 1
+    if sar <= 0:
+        sar = 1
+    width = max(2, 2 * round(width * sar / 2))
+    height = max(2, 2 * round(height / 2))
+    angle = next((item["rotation"] for item in stream.get("side_data_list", [])
+                  if "rotation" in item), stream.get("tags", {}).get("rotate", 0))
+    if abs(float(angle)) % 180 == 90:
+        return height, width
+    return width, height
+
+
 def probe(path) -> dict:
     p = subprocess.run(
         [str(FFPROBE), "-v", "error", "-show_entries",
-         "format=duration:stream=index,codec_type,width,height,r_frame_rate,channels:stream_tags=language",
+         "format=duration:stream=index,codec_type,width,height,sample_aspect_ratio,r_frame_rate,channels:"
+         "stream_tags=language,rotate:stream_side_data=rotation",
          "-of", "json", str(path)],
         capture_output=True, creationflags=NO_WINDOW,
     )
@@ -99,10 +119,11 @@ def probe(path) -> dict:
     if not audios:
         raise RuntimeError("File tidak punya audio, tidak bisa ditranskrip")
     num, den = (v.get("r_frame_rate") or "30/1").split("/")
+    width, height = display_size(v)
     return {
         "duration": float(info["format"]["duration"]),
-        "width": int(v["width"]),
-        "height": int(v["height"]),
+        "width": width,
+        "height": height,
         "fps": float(num) / float(den or 1),
         "audio_indexes": [a["index"] for a in audios],
     }

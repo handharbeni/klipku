@@ -1,0 +1,15 @@
+services:
+  klipku:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${KLIPKU_PORT:-8765}:8765"
+    environment:
+      - KLIPKU_GROQ_API_KEY
+      - KLIPKU_GEMINI_API_KEY
+      - KLIPKU_OPENROUTER_API_KEY
+    volumes:
+      - klipku-data:/data
+
+volumes:
+  klipku-data:

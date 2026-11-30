@@ -63,7 +63,18 @@ with TestClient(server.app) as c:
                                                     "format": fmt, "resolution": "720p"}).json()["id"]
         s = wait(c, sid)
         ok = s["stage"] == "done" and len(s["clips"]) == 2 and all(x["status"] == "done" for x in s["clips"])
-        files_ok = all(Path(x["output_path"]).exists() for x in s["clips"] if x["output_path"])
+        expected = {"square": (720, 720), "landscape": (1280, 720)}.get(fmt, (720, 1280))
+        files_ok = True
+        for clip in s["clips"]:
+            if not clip["output_path"] or not Path(clip["output_path"]).is_file():
+                files_ok = False
+                continue
+            streams = json.loads(subprocess.check_output([
+                str(config.FFPROBE), "-v", "error", "-show_streams", "-of", "json", clip["output_path"],
+            ]))["streams"]
+            video = next(stream for stream in streams if stream["codec_type"] == "video")
+            files_ok &= (video["width"], video["height"]) == expected and video["sample_aspect_ratio"] == "1:1"
+            files_ok &= any(stream["codec_type"] == "audio" for stream in streams)
         print("OK  " if ok and files_ok else "FAIL", fmt, s["stage"], s["error"],
               [(x["status"], x["error"]) for x in s["clips"]])
         fail += not (ok and files_ok)

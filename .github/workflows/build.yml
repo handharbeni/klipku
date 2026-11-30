@@ -63,13 +63,15 @@ jobs:
       - name: Build installer
         run: npm run dist
 
-      - name: Checksum
+      - name: Checksum & paket update cepat (patch)
         shell: pwsh
         run: |
           Get-ChildItem dist\*.exe | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
+          & .\engine\python\python.exe scripts\build-patch.py
+          Get-Content dist\SHA256SUMS-patch.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -77,6 +79,8 @@ jobs:
           path: |
             dist/*.exe
             dist/SHA256SUMS.txt
+            dist/Klipku-Patch-*.zip
+            dist/SHA256SUMS-patch.txt
           retention-days: 14
 
       - name: Publish GitHub Release (tag v*)
@@ -88,13 +92,15 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $exe = (Get-ChildItem dist\*.exe | Select-Object -First 1).FullName
           $sum = (Resolve-Path dist\SHA256SUMS.txt).Path
+          $patch = (Get-ChildItem dist\Klipku-Patch-*.zip | Select-Object -First 1).FullName
+          $psum = (Resolve-Path dist\SHA256SUMS-patch.txt).Path
           $ErrorActionPreference = 'Continue'
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --title "Klipku $tag" --generate-notes *> $null
           }
           $ErrorActionPreference = 'Stop'
-          gh release upload $tag "$exe" "$sum" --clobber
+          gh release upload $tag "$exe" "$sum" "$patch" "$psum" --clobber
           if ($LASTEXITCODE -ne 0) { throw "Gagal publish GitHub Release $tag" }
 
   build-macos:

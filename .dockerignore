@@ -1,0 +1,7 @@
+**
+!backend/
+!backend/*.py
+!backend/*.sql
+!backend/requirements.txt
+!ui/
+!ui/**

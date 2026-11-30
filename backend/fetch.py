@@ -6,11 +6,129 @@ from config import BIN
 from proc import Cancelled
 
 RES_HEIGHT = {"720p": 720, "1080p": 1080, "2k": 1440, "4k": 2160}
+COOKIES_MODES = ("off", "file", "browser")
+COOKIES_BROWSERS = ("firefox", "chrome", "edge", "brave", "opera", "safari")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def safe_name(text: str, limit=60) -> str:
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f\']', "", text or "video").strip(" .")
     return (text[:limit] or "video").strip()
+
+
+def validate_cookies_text(content: str) -> tuple[bool, int, int, str]:
+    """Validasi isi file Netscape cookies.txt. Kembalikan (ok, total_entries, yt_entries, message)."""
+    if not content or not content.strip():
+        return False, 0, 0, "File cookies.txt kosong."
+    total = 0
+    yt = 0
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = raw_line.split("\t")
+        if len(parts) >= 7:
+            total += 1
+            dom = parts[0].lower()
+            if "youtube.com" in dom or "youtu.be" in dom or "google.com" in dom:
+                yt += 1
+    if total == 0:
+        return (
+            False, 0, 0,
+            "Format file bukan Netscape cookies.txt (baris harus dipisah Tab). "
+            "Ekspor dari browser pakai ekstensi 'Get cookies.txt LOCALLY'.",
+        )
+    if yt == 0:
+        return (
+            True, total, 0,
+            f"Terbaca {total} cookies, tapi belum ada cookies youtube.com. Pastikan buka youtube.com (sudah login) saat mengekspor.",
+        )
+    return True, total, yt, f"Valid · {yt} cookies YouTube/Google ({total} total)."
+
+
+def cookies_file_info(path: Path) -> dict:
+    if not path.is_file():
+        return {"exists": False, "entries": 0, "yt_entries": 0, "size": 0}
+    try:
+        txt = path.read_text(encoding="utf-8", errors="ignore")
+        _, total, yt, _ = validate_cookies_text(txt)
+        return {"exists": True, "entries": total, "yt_entries": yt, "size": path.stat().st_size}
+    except OSError:
+        return {"exists": False, "entries": 0, "yt_entries": 0, "size": 0}
+
+
+def test_cookies_config(mode: str, browser: str, cookies_file: Path) -> dict:
+    """Uji apakah cookies (file atau browser) bisa dibaca oleh yt-dlp."""
+    if mode == "off":
+        return {"ok": True, "message": "Cookies dimatikan (mode default tanpa login)."}
+    if mode == "file":
+        if not cookies_file.is_file():
+            return {"ok": False, "message": "Belum ada file cookies.txt. Unggah file dulu."}
+        ok, total, yt, msg = validate_cookies_text(cookies_file.read_text(encoding="utf-8", errors="ignore"))
+        return {"ok": ok and yt > 0, "message": msg, "entries": total, "yt_entries": yt}
+    if mode == "browser":
+        if browser not in COOKIES_BROWSERS:
+            return {"ok": False, "message": f"Browser tidak dikenal: {browser}"}
+        try:
+            from yt_dlp.cookies import extract_cookies_from_browser
+            jar = extract_cookies_from_browser(browser)
+            total = 0
+            yt = 0
+            for c in jar:
+                total += 1
+                dom = (getattr(c, "domain", "") or "").lower()
+                if "youtube.com" in dom or "google.com" in dom:
+                    yt += 1
+            if yt == 0:
+                return {
+                    "ok": False,
+                    "message": f"Browser {browser} terbaca ({total} cookies), tapi tidak ada sesi login YouTube. Login YouTube dulu di {browser}.",
+                }
+            return {"ok": True, "message": f"Berhasil! Terbaca {yt} cookies YouTube/Google dari {browser}."}
+        except Exception as e:  # noqa: BLE001
+            raw = _ANSI_RE.sub("", str(e)).strip()
+            return {"ok": False, "message": _friendly_browser_cookie_error(raw, browser)}
+    return {"ok": False, "message": "Mode cookies tidak dikenal."}
+
+
+def _friendly_browser_cookie_error(raw: str, browser: str) -> str:
+    low = raw.lower()
+    if any(k in low for k in ("could not copy", "database is locked", "permission", "being used by another process")):
+        return (
+            f"Browser {browser} sedang mengunci database cookies-nya. Tutup semua jendela {browser} dulu lalu coba lagi, "
+            "atau pakai mode Upload file cookies.txt."
+        )
+    if any(k in low for k in ("dpapi", "decrypt", "app-bound", "keyring", "secretstorage", "v20")):
+        return (
+            f"Cookies {browser} terenkripsi oleh sistem/browser terbaru sehingga tidak bisa dibaca otomatis. "
+            "Pakai Firefox atau ubah ke mode Upload file cookies.txt (paling stabil)."
+        )
+    if any(k in low for k in ("could not find", "no such file", "not found", "profile")):
+        return f"Profil browser {browser} tidak ditemukan di komputer ini. Pilih browser lain atau unggah cookies.txt."
+    return f"Gagal baca cookies {browser}: {raw[:240]}"
+
+
+def _friendly_download_error(raw: str, cookies_mode: str, cookies_browser: str) -> str:
+    msg = _ANSI_RE.sub("", raw).replace("ERROR: ", "").strip()
+    low = msg.lower()
+    if cookies_mode == "browser" and any(
+        k in low for k in ("could not copy", "cookie database", "dpapi", "failed to decrypt", "cookiesfrombrowser", "could not find")
+    ):
+        return _friendly_browser_cookie_error(msg, cookies_browser)
+    if any(k in low for k in ("sign in to confirm you're not a bot", "sign in to confirm you’re not a bot", "confirm you're not a bot")):
+        extra = (
+            " Pastikan file cookies.txt masih baru (ekspor ulang saat login YouTube)."
+            if cookies_mode == "file"
+            else " Buka Pengaturan → Cookies YouTube (unggah cookies.txt atau pilih browser Firefox), lalu klik Coba lagi. "
+                 "Alternatif: matikan VPN/WARP atau unduh video manual lalu pilih file."
+        )
+        return "YouTube meminta verifikasi login untuk mengunduh dari jaringan ini." + extra
+    if "sign in to confirm your age" in low or "login required" in low:
+        return (
+            "Video ini memerlukan akun YouTube yang login (batas usia / khusus anggota). "
+            "Atur Cookies YouTube di Pengaturan lalu klik Coba lagi."
+        )
+    return f"Download gagal: {msg[:400]}"
 
 
 def build_format(resolution: str, language: str | None = None) -> str:
@@ -33,7 +151,8 @@ def build_format(resolution: str, language: str | None = None) -> str:
 
 
 def download(url: str, work: Path, resolution: str, job, emit, language: str | None = None,
-             cookies_path: Path | None = None) -> dict:
+             cookies_path: Path | None = None,
+             cookies_mode: str = "off", cookies_browser: str = "firefox", cookies_file: Path | None = None) -> dict:
     import yt_dlp
 
     def hook(d):
@@ -60,9 +179,13 @@ def download(url: str, work: Path, resolution: str, job, emit, language: str | N
         "retries": 3,
         "overwrites": True,
     }
-    cookies = cookies_path or work.parent.parent / "cookies.txt"
-    if cookies.exists():
-        opts["cookiefile"] = str(cookies)
+    legacy_cookies = cookies_path or work.parent.parent / "cookies.txt"
+    if cookies_mode == "file" and cookies_file and cookies_file.is_file():
+        opts["cookiefile"] = str(cookies_file)
+    elif cookies_mode == "browser" and cookies_browser in COOKIES_BROWSERS:
+        opts["cookiesfrombrowser"] = (cookies_browser,)
+    elif legacy_cookies.is_file():
+        opts["cookiefile"] = str(legacy_cookies)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -72,8 +195,7 @@ def download(url: str, work: Path, resolution: str, job, emit, language: str | N
     except Exception as e:  # noqa: BLE001
         if job.cancelled.is_set():  # yt-dlp membungkus exception dari hook
             raise Cancelled() from None
-        msg = str(e).replace("\x1b[0;31mERROR:\x1b[0m ", "").strip()
-        raise RuntimeError(f"Download gagal: {msg[-400:]}") from None
+        raise RuntimeError(_friendly_download_error(str(e), cookies_mode, cookies_browser)) from None
     if not path.exists():
         cands = sorted(work.glob("source.*"), key=lambda p: p.stat().st_size, reverse=True)
         if not cands:

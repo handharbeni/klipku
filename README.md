@@ -8,10 +8,10 @@
 
   <p>
     <a href="https://github.com/creative273/klipku/releases/latest">
-      <img src="https://img.shields.io/badge/Download-Windows%20x64%20(v1.4.4)-F5B301?style=for-the-badge&logo=windows&logoColor=140E00" alt="Download Windows x64" />
+      <img src="https://img.shields.io/badge/Download-Windows%20x64%20(v1.5.0)-F5B301?style=for-the-badge&logo=windows&logoColor=140E00" alt="Download Windows x64" />
     </a>
     <a href="https://github.com/creative273/klipku/releases/latest">
-      <img src="https://img.shields.io/badge/Download-macOS%20arm64%20%2F%20x64%20(v1.4.4)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS" />
+      <img src="https://img.shields.io/badge/Download-macOS%20arm64%20%2F%20x64%20(v1.5.0)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS" />
     </a>
     <a href="https://www.youtube.com/@misterisia?sub_confirmation=1">
       <img src="https://img.shields.io/badge/YouTube-@misterisia-EF4444?style=for-the-badge&logo=youtube&logoColor=white" alt="Subscribe YouTube @misterisia" />
@@ -81,13 +81,13 @@ Resolusi output tersedia mulai dari **720p**, **1080p**, **2K**, hingga **4K**.
 Buka halaman **[Releases](https://github.com/creative273/klipku/releases/latest)** (atau tab **[Actions](https://github.com/creative273/klipku/actions)** untuk build terbaru). Semua mesin Python, FFmpeg, Deno, dan model deteksi wajah sudah ikut di dalam paket — tidak perlu install apa pun lagi.
 
 **Windows**
-1. Unduh **`Klipku-Setup-1.4.4-win-x64.exe`** lalu jalankan installer seperti biasa.
+1. Unduh **`Klipku-Setup-1.5.0-win-x64.exe`** lalu jalankan installer seperti biasa.
 2. > **Catatan Microsoft Edge & Windows SmartScreen:** Karena aplikasi ini gratis & open-source (belum menggunakan sertifikat *Code Signing* berbayar), browser/Windows mungkin menahan file `.exe` versi baru:
    > - **Di Microsoft Edge** (*"isn't commonly downloaded"*): arahkan kursor ke file di daftar Downloads → klik ikon titik tiga **`...`** → **Keep** → **Show more** → **Keep anyway**.
    > - **Saat installer dibuka** (*"Windows protected your PC"*): klik **More info** → **Run anyway**.
 
 **macOS (Apple Silicon / Intel)**
-1. Unduh **`Klipku-1.4.4-mac-arm64.dmg`** (Apple Silicon) atau **`Klipku-1.4.4-mac-x64.dmg`** (Intel). Tersedia juga file `.zip` sebagai alternatif.
+1. Unduh **`Klipku-1.5.0-mac-arm64.dmg`** (Apple Silicon) atau **`Klipku-1.5.0-mac-x64.dmg`** (Intel). Tersedia juga file `.zip` sebagai alternatif.
 2. Buka DMG lalu seret **Klipku.app** ke folder **Applications**.
 3. > **Catatan Gatekeeper:** Build open-source ini belum di-notarisasi dengan sertifikat Developer ID berbayar. Jika macOS menolak membuka aplikasi, jalankan di Terminal: `xattr -dr com.apple.quarantine /Applications/Klipku.app`, lalu buka Klipku lagi. API key disimpan di **macOS Keychain**.
 
@@ -124,7 +124,7 @@ Buka menu **Pengaturan** di dalam Klipku:
 
 <details>
 <summary><b>Bagaimana cara update Klipku ke versi terbaru?</b></summary>
-<p>Klipku otomatis mengecek pembaruan saat dibuka (muncul notifikasi di sidebar kiri bawah), atau kamu bisa buka <b>Pengaturan → Mesin aplikasi → Cek versi terbaru</b> lalu klik <b>Update sekarang</b> untuk mengunduh (terverifikasi SHA256) dan memasang pembaruan langsung dari dalam aplikasi.</p>
+<p>Klipku otomatis mengecek pembaruan saat dibuka (muncul notifikasi di sidebar kiri bawah), atau kamu bisa buka <b>Pengaturan → Mesin aplikasi → Cek versi terbaru</b>. Mulai <b>v1.5.0</b>, pembaruan fitur &amp; perbaikan bug menggunakan <b>Update cepat (~150 KB, terverifikasi SHA256)</b> — cukup klik <b>Update cepat → Restart sekarang</b> tanpa perlu unduh atau jalankan installer lagi! Installer penuh hanya diunduh otomatis bila ada perubahan besar pada mesin inti.</p>
 </details>
 
 ---
@@ -166,3 +166,17 @@ npm run dist:mac:arm64
 ```
 
 > **npm 11:** jika `npm ci` melewati postinstall Electron, jalankan `npm install-scripts approve electron` lalu ulangi `npm ci`.
+
+## Menjalankan Klipku Web secara lokal dengan Docker
+
+Dari root repo, jalankan:
+
+```bash
+docker compose up -d --build
+```
+
+Buka [http://127.0.0.1:8765](http://127.0.0.1:8765). Port hanya dipublikasikan di loopback host Docker. Untuk mengganti port, gunakan misalnya `KLIPKU_PORT=8766 docker compose up -d`.
+
+- Tempel URL atau pilih file video dari browser. Setelah render, gunakan **Unduh MP4** di kartu klip.
+- Masukkan API key di **Pengaturan**. Key dari UI tersimpan di memori sampai container dimulai ulang. Untuk memuat key pada setiap start, ekspor `KLIPKU_GROQ_API_KEY`, `KLIPKU_GEMINI_API_KEY`, atau `KLIPKU_OPENROUTER_API_KEY` yang diperlukan sebelum menjalankan Compose. Mode transkrip offline tetap memakai API key provider untuk memilih momen.
+- Riwayat, model offline, dan klip tersimpan di volume Docker `klipku-data`. Hentikan layanan dengan `docker compose down`. Untuk memperbarui paket di image, jalankan `docker compose build --pull --no-cache`, lalu `docker compose up -d`.

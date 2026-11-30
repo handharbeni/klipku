@@ -15,6 +15,11 @@ from proc import Cancelled
 
 DURATIONS = {"30": (20, 40), "60": (45, 75), "90": (70, 105), "30-60": (25, 65), "60-90": (55, 95)}
 WINDOW_WORDS = 1800
+PROVIDER_WINDOW_WORDS = {
+    "gemini": 18000,     # konteks 1M token: video 1-2 jam cukup 1-2 request (hemat kuota & konteks utuh)
+    "groq": 1800,        # jaga batas TPM tier gratis Groq
+    "openrouter": 2400,  # aman untuk beragam model gratis di OpenRouter
+}
 
 SYSTEM = """Kamu editor video pendek (TikTok, Reels, Shorts) yang sangat paham apa yang bikin orang berhenti scroll.
 Tugasmu: dari transkrip bernomor, pilih momen yang paling layak jadi klip berdiri sendiri.
@@ -88,12 +93,12 @@ def fmt_time(s):
     return f"{int(s // 60)}:{int(s % 60):02d}"
 
 
-def windows(units):
+def windows(units, limit=WINDOW_WORDS):
     out, cur, n = [], [], 0
     for i, u in enumerate(units):
         cur.append(i)
         n += len(u["text"].split())
-        if n >= WINDOW_WORDS:
+        if n >= limit:
             out.append(cur)
             cur, n = [], 0
     if cur:
@@ -332,7 +337,9 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
     if not key:
         raise RuntimeError(f"API key {PROVIDERS[provider]['label']} belum diisi. Buka Pengaturan.")
     units = build_units(transcript["words"])
-    wins = windows(units)
+    win_limit = PROVIDER_WINDOW_WORDS.get(provider, WINDOW_WORDS)
+    wins = windows(units, limit=win_limit)
+    emit("log", text=f"AI {PROVIDERS[provider]['label']} ({model}): {len(wins)} bagian transkrip (maks {win_limit} kata/bagian)")
     prompt = (prompt or "").strip()[:10000]
     include_brief = (include_brief or "").strip()[:10000]
     exclude_brief = (exclude_brief or "").strip()[:10000]

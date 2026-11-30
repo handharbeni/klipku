@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from config import DENO, FFMPEG, FFPROBE, YUNET, DEFAULT_OUTPUT as OUTPUT
+from config import DENO, FFMPEG, FFPROBE, WEB, YUNET
 from server_util import first_line, run
 
 ASS_TEMPLATE = """[Script Info]
@@ -30,10 +30,16 @@ def ff_filter_path(p: Path) -> str:
 
 
 def selftest():
+    from config import DEFAULT_OUTPUT
+    from pipeline import output_root
+
     results = []
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    work = OUTPUT / ".work"
-    work.mkdir(exist_ok=True)
+    try:
+        output = output_root()
+    except Exception:  # noqa: BLE001  dipanggil sebelum db.init() (mis. TestClient tanpa lifespan)
+        output = DEFAULT_OUTPUT
+    work = output / ".work"
+    work.mkdir(parents=True, exist_ok=True)
 
     # 1. ffmpeg punya filter ass + vstack (dipakai format Gaming)
     ok, out = run([FFMPEG, "-hide_banner", "-filters"])
@@ -45,7 +51,7 @@ def selftest():
     # 2. render 3 detik 1080x1920: atas 40% + bawah 60% (simulasi format Gaming) + caption ASS
     ass = work / "selftest.ass"
     ass.write_text(ASS_TEMPLATE, encoding="utf-8")
-    out_mp4 = OUTPUT / "klipku-selftest.mp4"
+    out_mp4 = output / "klipku-selftest.mp4"
     tmp_mp4 = work / "klipku-selftest.part.mp4"
     t0 = time.time()
     graph = (
@@ -100,13 +106,21 @@ def selftest():
 
     # 6. keyring (Credential Manager di Windows / Keychain di macOS) tulis-baca-hapus
     try:
-        import keyring
+        if WEB:
+            import keys
 
-        keyring.set_password("Klipku-selftest", "probe", "ok")
-        val = keyring.get_password("Klipku-selftest", "probe")
-        keyring.delete_password("Klipku-selftest", "probe")
-        results.append({"test": "keyring (Keychain / Credential Manager)", "ok": val == "ok",
-                        "detail": type(keyring.get_keyring()).__name__})
+            keys.set_("selftest", "ok")
+            val = keys.get("selftest")
+            keys.set_("selftest", "")
+            results.append({"test": "API key web (memori)", "ok": val == "ok", "detail": "Tulis, baca, hapus"})
+        else:
+            import keyring
+
+            keyring.set_password("Klipku-selftest", "probe", "ok")
+            val = keyring.get_password("Klipku-selftest", "probe")
+            keyring.delete_password("Klipku-selftest", "probe")
+            results.append({"test": "keyring (Keychain / Credential Manager)", "ok": val == "ok",
+                            "detail": type(keyring.get_keyring()).__name__})
     except Exception as e:  # noqa: BLE001
         # CI macOS berjalan tanpa sesi Keychain interaktif: tidak bisa menguji keyring.
         skipped = sys.platform == "darwin" and not sys.stdin.isatty()
