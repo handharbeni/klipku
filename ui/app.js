@@ -36,6 +36,8 @@ const STAGE_LABEL = { queued: 'Menunggu antrian', fetch: 'Ambil video', transcri
 // bobot tiap tahap terhadap total progres (render paling lama)
 const WEIGHT = { fetch: 0.15, transcribe: 0.30, detect: 0.10, render: 0.45 };
 const RUNNING = ['queued', 'fetch', 'transcribe', 'detect', 'render'];
+let kanbanTimer = null;
+let kanbanLoading = false;
 
 // ---------- util ----------
 
@@ -139,6 +141,12 @@ function show(view) {
   if (view !== 'session' && view !== 'editor' && es) { es.close(); es = null; }
   if (view !== 'editor') { const v = $('ed-video'); if (v) v.pause(); }
   if (view === 'history') loadHistory();
+  clearInterval(kanbanTimer);
+  kanbanTimer = null;
+  if (view === 'kanban') {
+    loadKanban();
+    kanbanTimer = setInterval(loadKanban, 10000);
+  }
   if (view === 'settings') loadSettings();
   if (view === 'create') refreshRunNote();
   document.querySelector('main').scrollTop = 0;
@@ -594,6 +602,128 @@ function statusChip(s) {
   return el('span', { class: 'st' }, s.stage);
 }
 
+const KANBAN_COLUMNS = [
+  { key: 'queued', label: 'Antrian' },
+  { key: 'processing', label: 'Dalam proses' },
+  { key: 'rendered', label: 'Sukses render' },
+  { key: 'ready', label: 'Siap post' },
+  { key: 'posted', label: 'Sudah post' },
+];
+const SOCIAL_PLATFORMS = [
+  ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'],
+  ['facebook', 'Facebook'], ['other', 'Lainnya'],
+];
+
+function kanbanStatus(clip) {
+  if (['tracking', 'rendering'].includes(clip.status)) return 'processing';
+  if (clip.status === 'done') return clip.publish_status === 'queued' ? 'rendered' : clip.publish_status;
+  return 'queued';
+}
+
+async function loadKanban() {
+  const board = $('kanban-board');
+  if (!board || kanbanLoading) return;
+  kanbanLoading = true;
+  const horizontalScroll = board.scrollLeft;
+  const laneScroll = [...board.querySelectorAll('.kanban-lane')].map((lane) => lane.scrollTop);
+  try {
+    const clips = (await api('/kanban')).clips;
+    board.innerHTML = '';
+    for (const column of KANBAN_COLUMNS) {
+      const items = clips.filter((clip) => kanbanStatus(clip) === column.key);
+      board.append(el('section', { class: 'kanban-lane' },
+        el('div', { class: 'kanban-lane-head' }, el('h2', {}, column.label), el('span', { class: 'kanban-count' }, String(items.length))),
+        items.length ? items.map(kanbanCard) : el('div', { class: 'kanban-empty' }, 'Belum ada klip'),
+      ));
+    }
+    board.scrollLeft = horizontalScroll;
+    board.querySelectorAll('.kanban-lane').forEach((lane, index) => { lane.scrollTop = laneScroll[index] || 0; });
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    kanbanLoading = false;
+  }
+}
+
+function kanbanCard(clip) {
+  let platforms = [];
+  try { platforms = JSON.parse(clip.posted_platforms || '[]'); } catch { /* tolerate old or malformed rows */ }
+  const title = clip.hook_title || `Klip #${clip.rank}`;
+  const image = clip.thumb_path
+    ? el('img', { class: 'kanban-thumb', src: media(`/clips/${clip.id}/thumb`), alt: '' })
+    : el('div', { class: 'kanban-thumb kanban-no-thumb' }, clip.status === 'done' ? 'Klip' : 'Belum dirender');
+  const caption = clip.social_caption
+    ? el('p', { class: 'kanban-caption' }, clip.social_caption)
+    : el('p', { class: 'kanban-caption hint' }, clip.status === 'done' ? 'Caption AI belum tersedia.' : 'Caption dibuat setelah render berhasil.');
+  const hashtags = clip.social_hashtags
+    ? el('p', { class: 'kanban-hashtags' }, clip.social_hashtags) : null;
+  const card = el('article', { class: 'kanban-card' },
+    image,
+    el('div', { class: 'kanban-card-meta' },
+      el('b', { class: 'kanban-card-title' }, title),
+      el('span', { class: 'hint' }, `${clip.session_title || clip.source_url || 'Video'} · #${clip.rank}`),
+    ),
+    clip.status === 'failed' ? el('p', { class: 'err' }, clip.error || 'Render gagal. Buka sesi untuk mencoba lagi.') : null,
+    el('div', { class: 'kanban-social' }, caption, hashtags,
+      clip.status === 'done'
+        ? el('div', { class: 'row wrap' },
+          el('button', { class: 'ghost xs', onclick: () => copySocialText(clip) }, 'Salin caption'),
+          el('button', { class: 'ghost xs', onclick: () => regenerateSocialCopy(clip) },
+            clip.social_generated_at ? 'Buat ulang AI' : 'Buat caption AI'),
+        ) : null,
+    ),
+    clip.status === 'done' ? el('div', { class: 'kanban-platforms' },
+      el('span', { class: 'hint' }, 'Sudah diposting di:'),
+      SOCIAL_PLATFORMS.map(([key, label]) => el('label', { class: 'platform-check' },
+        el('input', { type: 'checkbox', checked: platforms.includes(key),
+          onchange: (event) => updatePublishedPlatforms(clip, key, event.target.checked) }),
+        label,
+      )),
+    ) : null,
+    el('div', { class: 'row wrap kanban-actions' },
+      kanbanStatus(clip) === 'rendered'
+        ? el('button', { class: 'primary xs', onclick: () => setPublishStatus(clip, 'ready') }, 'Siap post')
+        : null,
+      kanbanStatus(clip) === 'ready'
+        ? el('button', { class: 'ghost xs', onclick: () => setPublishStatus(clip, 'rendered') }, 'Kembali ke render')
+        : null,
+      el('button', { class: 'ghost xs', onclick: () => openSession(clip.session_id) }, 'Buka sesi'),
+    ),
+  );
+  return card;
+}
+
+async function setPublishStatus(clip, status, platforms = []) {
+  try {
+    await api(`/clips/${clip.id}/publishing`, { method: 'PATCH', body: { status, platforms } });
+    await loadKanban();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function updatePublishedPlatforms(clip, platform, checked) {
+  let platforms = [];
+  try { platforms = JSON.parse(clip.posted_platforms || '[]'); } catch { /* no saved platforms */ }
+  platforms = checked ? [...new Set([...platforms, platform])] : platforms.filter((item) => item !== platform);
+  await setPublishStatus(clip, platforms.length ? 'posted' : 'ready', platforms);
+}
+
+async function copySocialText(clip) {
+  const text = [clip.social_caption, clip.social_hashtags].filter(Boolean).join('\n\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Caption dan hashtag disalin.');
+  } catch (e) { toast(`Tidak bisa menyalin caption: ${e.message}`, true); }
+}
+
+async function regenerateSocialCopy(clip) {
+  try {
+    const result = await api(`/clips/${clip.id}/social-copy`, { method: 'POST' });
+    Object.assign(clip, result);
+    await loadKanban();
+    toast('Caption dan hashtag AI berhasil dibuat.');
+  } catch (e) { toast(e.message, true); }
+}
+
 async function loadHistory() {
   const box = $('history-list');
   box.innerHTML = '';
@@ -626,6 +756,8 @@ async function loadHistory() {
       del));
   }
 }
+
+$('kanban-refresh').onclick = loadKanban;
 
 // ---------- pengaturan ----------
 

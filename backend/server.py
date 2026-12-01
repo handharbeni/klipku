@@ -598,6 +598,17 @@ def list_sessions(limit: int = 50, offset: int = 0):
     return {"sessions": rows}
 
 
+@app.get("/kanban")
+def kanban(limit: int = 300):
+    limit = max(1, min(500, limit))
+    rows = db.all_(
+        "SELECT c.*, s.title AS session_title, s.source_url, s.stage AS session_stage "
+        "FROM clips c JOIN sessions s ON s.id=c.session_id "
+        "ORDER BY c.updated_at DESC LIMIT ?", (limit,),
+    )
+    return {"clips": rows}
+
+
 @app.get("/sessions/{sid}")
 def get_session(sid: str):
     s = db.one("SELECT * FROM sessions WHERE id=?", (sid,))
@@ -790,6 +801,62 @@ class ClipPatch(BaseModel):
     format_options: dict[Format, FramingIn] | None = None
     start_s: float | None = None
     end_s: float | None = None
+
+
+class PublishingPatch(BaseModel):
+    status: Literal["rendered", "ready", "posted"]
+    platforms: list[str] = Field(default_factory=list)
+
+
+SOCIAL_PLATFORMS = {"youtube", "tiktok", "instagram", "facebook", "other"}
+
+
+@app.patch("/clips/{cid}/publishing")
+def update_publishing(cid: str, body: PublishingPatch):
+    clip = db.one("SELECT id, status FROM clips WHERE id=?", (cid,))
+    if not clip:
+        raise HTTPException(404, "klip tidak ada")
+    if body.status in ("ready", "posted") and clip["status"] != "done":
+        raise HTTPException(400, "Klip harus berhasil dirender sebelum siap diposting")
+    platforms = list(dict.fromkeys(body.platforms))
+    if any(platform not in SOCIAL_PLATFORMS for platform in platforms):
+        raise HTTPException(400, "Platform publikasi tidak dikenal")
+    if body.status == "posted" and not platforms:
+        raise HTTPException(400, "Pilih minimal satu platform yang sudah diposting")
+    if body.status != "posted":
+        platforms = []
+    db.update("clips", cid, {
+        "publish_status": body.status,
+        "posted_platforms": json.dumps(platforms),
+    })
+    return db.one("SELECT publish_status, posted_platforms FROM clips WHERE id=?", (cid,))
+
+
+@app.post("/clips/{cid}/social-copy")
+def generate_clip_social_copy(cid: str):
+    clip = db.one("SELECT * FROM clips WHERE id=?", (cid,))
+    if not clip:
+        raise HTTPException(404, "klip tidak ada")
+    if clip["status"] != "done":
+        raise HTTPException(400, "Caption AI tersedia setelah klip berhasil dirender")
+    session = db.one("SELECT provider, model FROM sessions WHERE id=?", (clip["session_id"],))
+    transcript = db.one("SELECT words FROM transcripts WHERE session_id=?", (clip["session_id"],))
+    if not transcript:
+        raise HTTPException(400, "Transkrip sesi ini tidak ada")
+    try:
+        import social_copy
+        generated = social_copy.generate(
+            [clip], json.loads(transcript["words"]), session["provider"], session["model"],
+            keys.get(session["provider"]),
+        )[cid]
+    except Exception as exc:
+        raise HTTPException(502, f"Gagal membuat caption AI: {exc}") from exc
+    db.update("clips", cid, {
+        "social_caption": generated["caption"],
+        "social_hashtags": generated["hashtags"],
+        "social_generated_at": db.now(),
+    })
+    return db.one("SELECT social_caption, social_hashtags, social_generated_at FROM clips WHERE id=?", (cid,))
 
 
 @app.patch("/clips/{cid}")

@@ -125,13 +125,15 @@ def _err_message(r):
         return r.text[:200]
 
 
-def chat(provider, model, key, system, user, job, json_mode=True):
+def chat(provider, model, key, system, user, job, json_mode=True, max_tokens=None):
     p = PROVIDERS[provider]
     body = {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": 0.4,
     }
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     if provider == "groq" and model.startswith("openai/gpt-oss"):
@@ -154,7 +156,7 @@ def chat(provider, model, key, system, user, job, json_mode=True):
         if r.status_code == 400 and json_mode and any(
                 k in r.text for k in ("json_validate_failed", "response_format", "failed_generation")):
             # mode JSON ditolak / jawaban kosong: ulangi tanpa mode JSON, JSON dibaca manual
-            return chat(provider, model, key, system, user, job, json_mode=False)
+            return chat(provider, model, key, system, user, job, json_mode=False, max_tokens=max_tokens)
         if r.status_code >= 500 and attempt < 2:
             time.sleep(3)
             continue

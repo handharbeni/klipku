@@ -33,6 +33,9 @@
   <button class="nav" data-view="history">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/></svg><span>History</span>
   </button>
+  <button class="nav" data-view="kanban">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg><span>Kanban</span>
+  </button>
   <button class="nav" data-view="settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Pengaturan</span>
   </button>
@@ -567,6 +570,17 @@
   <section id="view-history" class="view">
     <h1>History</h1>
     <div id="history-list" class="list"></div>
+  </section>
+
+  <section id="view-kanban" class="view">
+    <div class="row between head">
+      <div>
+        <h1>Kanban publikasi</h1>
+        <p class="hint">Atur progres klip dari hasil render sampai diposting. Caption AI dibuat sekali per batch agar hemat kuota.</p>
+      </div>
+      <button class="ghost sm" id="kanban-refresh" type="button">Muat ulang</button>
+    </div>
+    <div class="kanban-board" id="kanban-board"></div>
   </section>
 
   <!-- S12 + S13: Pengaturan 4-Tab -->

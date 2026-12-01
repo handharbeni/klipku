@@ -98,6 +98,12 @@ CREATE TABLE clips (
   resolution    TEXT NOT NULL DEFAULT '1080p' CHECK (resolution IN ('720p','1080p','2k','4k')),
   status        TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending','tracking','rendering','done','failed','cancelled')),
+  publish_status TEXT NOT NULL DEFAULT 'queued'
+    CHECK (publish_status IN ('queued','rendered','ready','posted')),
+  posted_platforms TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(posted_platforms)),
+  social_caption TEXT NOT NULL DEFAULT '',
+  social_hashtags TEXT NOT NULL DEFAULT '',
+  social_generated_at TEXT,
   error         TEXT,
   output_path   TEXT,
   thumb_path    TEXT,

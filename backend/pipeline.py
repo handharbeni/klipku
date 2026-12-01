@@ -1000,7 +1000,10 @@ def _run_render(sid, clip_ids, job: Job, info=None):
                                 source_dur=s.get("duration_s"))
             if old and old != str(out) and Path(old).exists():
                 Path(old).unlink(missing_ok=True)
-            db.update("clips", c["id"], {"status": "done", "output_path": str(out), "thumb_path": str(thumb)})
+            updates = {"status": "done", "output_path": str(out), "thumb_path": str(thumb)}
+            if c.get("publish_status") not in ("ready", "posted"):
+                updates["publish_status"] = "rendered"
+            db.update("clips", c["id"], updates)
             emit(sid, "clip", id=c["id"], status="done")
             log_line(sid, f"Klip {c['rank']} selesai ({time.time() - t0:.0f} dtk): {out.name}")
         except Cancelled:
@@ -1009,6 +1012,13 @@ def _run_render(sid, clip_ids, job: Job, info=None):
             db.update("clips", c["id"], {"status": "failed", "error": str(e)[-500:]})
             emit(sid, "clip", id=c["id"], status="failed", error=str(e)[-300:])
             log_line(sid, f"Klip {c['rank']} gagal: {e}")
+    progress(sid, "render", 100, "Membuat caption & hashtag AI", force=True)
+    try:
+        _generate_social_copy(sid, s, words, job)
+    except Cancelled:
+        raise
+    except Exception as e:  # noqa: BLE001  metadata tidak boleh membatalkan hasil render
+        log_line(sid, f"Caption & hashtag AI gagal dibuat: {e}. Coba ulangi dari Kanban.")
     progress(sid, "render", 100, f"{len(clips)} klip selesai", force=True)
     counts = db.one("SELECT COUNT(*) AS total, SUM(status='failed') AS failed "
                     "FROM clips WHERE session_id=?", (sid,))
@@ -1025,6 +1035,30 @@ def _run_render(sid, clip_ids, job: Job, info=None):
         db.update("sessions", sid, {"stage": "done", "error": None})
         emit(sid, "stage", stage="done", failed=0)
         log_line(sid, "Selesai.")
+
+
+def _generate_social_copy(sid, session, words, job):
+    clips = db.all_(
+        "SELECT * FROM clips WHERE session_id=? AND status='done' "
+        "AND social_generated_at IS NULL ORDER BY rank", (sid,),
+    )
+    if not clips:
+        return
+    import social_copy
+
+    log_line(sid, f"Membuat caption & hashtag untuk {len(clips)} klip dalam satu permintaan AI")
+    generated = social_copy.generate(
+        clips, words, session["provider"], session["model"],
+        keys.get(session["provider"]), job,
+    )
+    for clip in clips:
+        item = generated[clip["id"]]
+        db.update("clips", clip["id"], {
+            "social_caption": item["caption"],
+            "social_hashtags": item["hashtags"],
+            "social_generated_at": db.now(),
+        })
+    emit(sid, "social-copy")
 
 
 TRACKED = {"face916", "square", "gaming916"}

@@ -34,3 +34,31 @@ def test_create_session_keeps_legacy_url_list_support(monkeypatch):
         {"url": "https://example.com/one", "file_path": None},
         {"url": "https://example.com/two", "file_path": None},
     ]
+
+
+def test_publishing_records_platforms_for_rendered_clip(monkeypatch):
+    updates = []
+    monkeypatch.setattr(server.db, "one", lambda sql, args=(): (
+        {"id": args[0], "status": "done"} if "SELECT id, status" in sql
+        else {"publish_status": "posted", "posted_platforms": '["youtube","tiktok"]'}
+    ))
+    monkeypatch.setattr(server.db, "update", lambda *args, **kwargs: updates.append(args))
+
+    result = server.update_publishing(
+        "clip-1", server.PublishingPatch(status="posted", platforms=["youtube", "tiktok"])
+    )
+
+    assert result["publish_status"] == "posted"
+    assert updates[0][2]["publish_status"] == "posted"
+    assert updates[0][2]["posted_platforms"] == '["youtube", "tiktok"]'
+
+
+def test_publishing_rejects_unrendered_clip(monkeypatch):
+    monkeypatch.setattr(server.db, "one", lambda *_args, **_kwargs: {"id": "clip-1", "status": "pending"})
+
+    try:
+        server.update_publishing("clip-1", server.PublishingPatch(status="ready"))
+    except server.HTTPException as exc:
+        assert exc.status_code == 400
+    else:
+        raise AssertionError("unrendered clips must not be marked ready")

@@ -70,6 +70,17 @@ def _migrate(c):
         c.execute("ALTER TABLE clips ADD COLUMN segments TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(segments))")
     if "promo_text" not in cols:
         c.execute("ALTER TABLE clips ADD COLUMN promo_text TEXT NOT NULL DEFAULT ''")
+    if "publish_status" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN publish_status TEXT NOT NULL DEFAULT 'queued' "
+                  "CHECK (publish_status IN ('queued','rendered','ready','posted'))")
+    if "posted_platforms" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN posted_platforms TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(posted_platforms))")
+    if "social_caption" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN social_caption TEXT NOT NULL DEFAULT ''")
+    if "social_hashtags" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN social_hashtags TEXT NOT NULL DEFAULT ''")
+    if "social_generated_at" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN social_generated_at TEXT")
     c.commit()
     _migrate_sessions_duration_check(c)
 
