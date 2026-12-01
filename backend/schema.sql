@@ -7,9 +7,19 @@
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 
+CREATE TABLE niches (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  platforms  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(platforms)),
+  schedules  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(schedules)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- S01/S03/S11: satu kali Run pipeline = satu sesi
 CREATE TABLE sessions (
   id            TEXT PRIMARY KEY,
+  niche_id      TEXT NOT NULL REFERENCES niches(id) ON DELETE RESTRICT,
   source_type   TEXT NOT NULL CHECK (source_type IN ('url','file')),
   source_url    TEXT,
   source_path   TEXT,                 -- path file asli (file lokal) atau hasil download
@@ -72,6 +82,7 @@ CREATE TABLE caption_styles (
 CREATE TABLE clips (
   id            TEXT PRIMARY KEY,
   session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  niche_id      TEXT NOT NULL REFERENCES niches(id) ON DELETE RESTRICT,
   rank          INTEGER NOT NULL,
   start_s       REAL NOT NULL,
   end_s         REAL NOT NULL,
@@ -115,6 +126,23 @@ CREATE TABLE clips (
 CREATE INDEX clips_session_idx ON clips (session_id, score_total DESC);
 CREATE INDEX clips_status_idx ON clips (status);
 CREATE INDEX clips_style_idx ON clips (caption_style_id);
+
+CREATE TABLE scheduled_posts (
+  id            TEXT PRIMARY KEY,
+  clip_id       TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+  niche_id      TEXT NOT NULL REFERENCES niches(id) ON DELETE RESTRICT,
+  platform      TEXT NOT NULL,
+  scheduled_at  TEXT NOT NULL, -- UTC ISO-8601
+  status        TEXT NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled','published','cancelled')),
+  published_at  TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  UNIQUE (clip_id, platform)
+);
+CREATE INDEX scheduled_posts_clip_idx ON scheduled_posts (clip_id, scheduled_at);
+CREATE UNIQUE INDEX scheduled_posts_slot_idx
+  ON scheduled_posts (platform, scheduled_at) WHERE status='scheduled';
 
 -- Hasil face tracking per klip (cache, supaya render ulang tidak tracking ulang)
 -- path = [{"t":0.0,"cx":0.52,"cy":0.31,"w":0.18}] koordinat ternormalisasi 0..1, sudah dihaluskan

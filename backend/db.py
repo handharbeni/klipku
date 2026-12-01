@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from config import DATA, DB_PATH, SCHEMA
 
 _local = threading.local()
+DEFAULT_NICHE_ID = "niche-general"
 
 
 def now() -> str:
@@ -48,12 +49,23 @@ def init():
 
 def _migrate(c):
     """Tambah kolom baru ke DB versi lama (ALTER TABLE ADD COLUMN aman dijalankan ulang)."""
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS niches ("
+        "id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, "
+        "platforms TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(platforms)), "
+        "schedules TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(schedules)), "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
     scols = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
+    if "niche_id" not in scols:
+        c.execute("ALTER TABLE sessions ADD COLUMN niche_id TEXT REFERENCES niches(id) ON DELETE RESTRICT")
     if "opts" not in scols:
         c.execute("ALTER TABLE sessions ADD COLUMN opts TEXT NOT NULL DEFAULT '{}'")
     if "heatmap" not in scols:
         c.execute("ALTER TABLE sessions ADD COLUMN heatmap TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(heatmap))")
     cols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
+    if "niche_id" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN niche_id TEXT REFERENCES niches(id) ON DELETE RESTRICT")
     if "format_options" not in cols:
         c.execute("ALTER TABLE clips ADD COLUMN format_options TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(format_options))")
     if "title_overlay" not in cols:
@@ -81,6 +93,24 @@ def _migrate(c):
         c.execute("ALTER TABLE clips ADD COLUMN social_hashtags TEXT NOT NULL DEFAULT ''")
     if "social_generated_at" not in cols:
         c.execute("ALTER TABLE clips ADD COLUMN social_generated_at TEXT")
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS scheduled_posts ("
+        "id TEXT PRIMARY KEY, clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE, "
+        "niche_id TEXT NOT NULL REFERENCES niches(id) ON DELETE RESTRICT, platform TEXT NOT NULL, "
+        "scheduled_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled' "
+        "CHECK (status IN ('scheduled','published','cancelled')), published_at TEXT, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (clip_id, platform))"
+    )
+    c.execute("CREATE INDEX IF NOT EXISTS scheduled_posts_clip_idx ON scheduled_posts (clip_id, scheduled_at)")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS scheduled_posts_slot_idx "
+              "ON scheduled_posts (platform, scheduled_at) WHERE status='scheduled'")
+    ts = now()
+    c.execute(
+        "INSERT OR IGNORE INTO niches(id, name, platforms, schedules, created_at, updated_at) "
+        "VALUES(?,?, '[]','{}',?,?)", (DEFAULT_NICHE_ID, "Umum", ts, ts),
+    )
+    c.execute("UPDATE sessions SET niche_id=? WHERE niche_id IS NULL OR niche_id=''", (DEFAULT_NICHE_ID,))
+    c.execute("UPDATE clips SET niche_id=? WHERE niche_id IS NULL OR niche_id=''", (DEFAULT_NICHE_ID,))
     c.commit()
     _migrate_sessions_duration_check(c)
 
@@ -97,6 +127,7 @@ def _migrate_sessions_duration_check(c):
         c.execute(
             """CREATE TABLE sessions_new (
               id            TEXT PRIMARY KEY,
+              niche_id      TEXT NOT NULL REFERENCES niches(id) ON DELETE RESTRICT,
               source_type   TEXT NOT NULL CHECK (source_type IN ('url','file')),
               source_url    TEXT,
               source_path   TEXT,
@@ -160,7 +191,7 @@ def update(table: str, id_: str, fields: dict, key: str = "id", *, transaction=N
     if not fields:
         return
     fields = {**fields}
-    if table in ("sessions", "clips", "caption_styles"):
+    if table in ("sessions", "clips", "caption_styles", "niches", "scheduled_posts"):
         fields["updated_at"] = now()
     cols = ", ".join(f"{k}=?" for k in fields)
     execute = exec_ if transaction is None else transaction.execute

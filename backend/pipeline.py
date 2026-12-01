@@ -142,11 +142,11 @@ def create_session(params: dict) -> dict:
     if clip_dur not in ("30", "60", "90", "30-60", "60-90"):
         clip_dur = "30-60"
     db.exec_(
-        "INSERT INTO sessions(id, source_type, source_url, source_path, title, provider, model, transcribe_mode, "
+        "INSERT INTO sessions(id, niche_id, source_type, source_url, source_path, title, provider, model, transcribe_mode, "
         "clip_count, clip_duration, stage, output_dir, language, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
-            sid, src_type, first_url, first_path,
+            sid, params["niche_id"], src_type, first_url, first_path,
             Path(first_path).stem if first_path else None,
             provider, model, tmode, clip_count, clip_dur, "queued", str(out),
             params.get("language"), db.now(), db.now(),
@@ -471,11 +471,11 @@ def _run_multilink_pipeline(sid, s, opts, work: Path, job: Job, ev):
 
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     db.exec_(
-        "INSERT INTO clips(id, session_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
+        "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
         "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (db.new_id(), sid, 1, 0.0, round(total_dur, 3), avg_sc, avg_hook, avg_flow, avg_val,
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (db.new_id(), sid, s["niche_id"], 1, 0.0, round(total_dur, 3), avg_sc, avg_hook, avg_flow, avg_val,
          0, reason[:300], hook_title, opts["format"], opts["subtitle_on"], opts["gaming_split"],
          opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), clip_segs[0]["s"],
@@ -568,11 +568,11 @@ def _run_pipeline(sid, opts, job: Job):
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     for rank, c in enumerate(found, 1):
         db.exec_(
-            "INSERT INTO clips(id, session_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
+            "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
             "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
             "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (db.new_id(), sid, rank, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (db.new_id(), sid, s["niche_id"], rank, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
              c["score_value"], c.get("heat_score", 0), c["reason"], c["hook_title"], opts["format"],
              opts["subtitle_on"], opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"],
              opts["title_overlay"], opts.get("hook_clip_on", 0), c.get("peak_s"),
@@ -700,11 +700,11 @@ def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_even
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     c = combined[0]
     db.exec_(
-        "INSERT INTO clips(id, session_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
+        "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
         "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (db.new_id(), sid, 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (db.new_id(), sid, session["niche_id"], 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
          c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["subtitle_on"],
          opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
@@ -828,11 +828,11 @@ def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_even
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     c = combined[0]
     db.exec_(
-        "INSERT INTO clips(id, session_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
+        "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
         "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (db.new_id(), sid, 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (db.new_id(), sid, session["niche_id"], 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
          c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["subtitle_on"],
          opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
@@ -1012,6 +1012,14 @@ def _run_render(sid, clip_ids, job: Job, info=None):
             db.update("clips", c["id"], {"status": "failed", "error": str(e)[-500:]})
             emit(sid, "clip", id=c["id"], status="failed", error=str(e)[-300:])
             log_line(sid, f"Klip {c['rank']} gagal: {e}")
+    try:
+        import scheduling
+        scheduled = scheduling.schedule_session(sid)
+        if scheduled["scheduled"] or scheduled["skipped"]:
+            log_line(sid, f"Jadwal otomatis: {scheduled['scheduled']} posting masuk antrean."
+                           + (f" Belum ada slot untuk: {', '.join(scheduled['skipped'])}." if scheduled["skipped"] else ""))
+    except Exception as e:  # noqa: BLE001  kegagalan jadwal tidak boleh membatalkan hasil render
+        log_line(sid, f"Penjadwalan otomatis gagal: {e}. Coba jadwalkan ulang dari Kanban.")
     progress(sid, "render", 100, "Membuat caption & hashtag AI", force=True)
     try:
         _generate_social_copy(sid, s, words, job)

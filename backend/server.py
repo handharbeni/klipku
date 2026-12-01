@@ -9,8 +9,10 @@ import json
 import math
 import platform
 import secrets
+import sqlite3
 import sys
 import threading
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
@@ -482,7 +484,107 @@ class SourceIn(BaseModel):
     file_path: str | None = None
 
 
+class NicheSlotIn(BaseModel):
+    day: int = Field(ge=0, le=6)
+    time: str
+
+
+class NicheIn(BaseModel):
+    name: str
+    platforms: list[str] = Field(default_factory=list)
+    schedules: dict[str, list[NicheSlotIn]] = Field(default_factory=dict)
+
+
+NICHE_PLATFORMS = {"youtube", "tiktok", "instagram", "facebook", "other"}
+
+
+def _clean_niche(body: NicheIn):
+    name = body.name.strip()
+    if not name or len(name) > 60:
+        raise HTTPException(400, "Nama niche wajib diisi (maksimal 60 karakter)")
+    platforms = list(dict.fromkeys(body.platforms))
+    if any(platform not in NICHE_PLATFORMS for platform in platforms):
+        raise HTTPException(400, "Platform niche tidak dikenal")
+    schedules = {}
+    for platform, slots in body.schedules.items():
+        if platform not in platforms:
+            raise HTTPException(400, "Jadwal hanya boleh dibuat untuk platform yang aktif")
+        clean_slots = set()
+        for slot in slots:
+            try:
+                parsed_time = datetime.strptime(slot.time, "%H:%M")
+            except ValueError:
+                raise HTTPException(400, f"Waktu jadwal {platform} harus menggunakan format HH:MM") from None
+            if parsed_time.strftime("%H:%M") != slot.time:
+                raise HTTPException(400, f"Waktu jadwal {platform} harus menggunakan format HH:MM")
+            clean_slots.add((slot.day, slot.time))
+        schedules[platform] = [{"day": day, "time": at} for day, at in sorted(clean_slots)]
+    return name, platforms, schedules
+
+
+def _niche_response(row):
+    return {
+        **row,
+        "platforms": json.loads(row["platforms"] or "[]"),
+        "schedules": json.loads(row["schedules"] or "{}"),
+        "is_default": row["id"] == db.DEFAULT_NICHE_ID,
+    }
+
+
+@app.get("/niches")
+def list_niches():
+    return {"niches": [_niche_response(row) for row in db.all_("SELECT * FROM niches ORDER BY name COLLATE NOCASE")]}
+
+
+@app.post("/niches")
+def create_niche(body: NicheIn):
+    name, platforms, schedules = _clean_niche(body)
+    if db.one("SELECT id FROM niches WHERE name=? COLLATE NOCASE", (name,)):
+        raise HTTPException(409, "Nama niche sudah digunakan")
+    niche_id = db.new_id()
+    ts = db.now()
+    try:
+        db.exec_(
+            "INSERT INTO niches(id, name, platforms, schedules, created_at, updated_at) VALUES(?,?,?,?,?,?)",
+            (niche_id, name, json.dumps(platforms), json.dumps(schedules), ts, ts),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, f"Niche tidak dapat dibuat: {exc}") from exc
+    return _niche_response(db.one("SELECT * FROM niches WHERE id=?", (niche_id,)))
+
+
+@app.put("/niches/{niche_id}")
+def update_niche(niche_id: str, body: NicheIn):
+    if not db.one("SELECT id FROM niches WHERE id=?", (niche_id,)):
+        raise HTTPException(404, "Niche tidak ditemukan")
+    name, platforms, schedules = _clean_niche(body)
+    if db.one("SELECT id FROM niches WHERE name=? COLLATE NOCASE AND id!=?", (name, niche_id)):
+        raise HTTPException(409, "Nama niche sudah digunakan")
+    try:
+        db.update("niches", niche_id, {
+            "name": name,
+            "platforms": json.dumps(platforms),
+            "schedules": json.dumps(schedules),
+        })
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, f"Niche tidak dapat disimpan: {exc}") from exc
+    return _niche_response(db.one("SELECT * FROM niches WHERE id=?", (niche_id,)))
+
+
+@app.delete("/niches/{niche_id}")
+def delete_niche(niche_id: str):
+    if niche_id == db.DEFAULT_NICHE_ID:
+        raise HTTPException(400, "Niche bawaan Umum tidak dapat dihapus")
+    if not db.one("SELECT id FROM niches WHERE id=?", (niche_id,)):
+        raise HTTPException(404, "Niche tidak ditemukan")
+    if db.one("SELECT id FROM sessions WHERE niche_id=? LIMIT 1", (niche_id,)):
+        raise HTTPException(409, "Niche masih dipakai oleh video dan tidak dapat dihapus")
+    db.exec_("DELETE FROM niches WHERE id=?", (niche_id,))
+    return {"ok": True}
+
+
 class SessionIn(BaseModel):
+    niche_id: str
     url: str | None = None
     urls: list[str] | None = None
     file_path: str | None = None
@@ -536,6 +638,13 @@ def _parse_session_urls(url: str | None, urls: list[str] | None) -> list[str]:
 
 @app.post("/sessions")
 def create_session(body: SessionIn):
+    niche = db.one("SELECT id, platforms, schedules FROM niches WHERE id=?", (body.niche_id,))
+    if not niche:
+        raise HTTPException(400, "Pilih niche yang valid sebelum membuat video")
+    platforms = json.loads(niche["platforms"] or "[]")
+    schedules = json.loads(niche["schedules"] or "{}")
+    if not platforms or any(not schedules.get(platform) for platform in platforms):
+        raise HTTPException(400, "Atur minimal satu platform dan slot jadwalnya di menu Niche sebelum membuat video")
     if body.sources:
         sources = body.sources
     else:
@@ -554,8 +663,8 @@ def create_session(body: SessionIn):
         if source.url and not source.url.strip().lower().startswith(("http://", "https://")):
             raise HTTPException(400, "Link harus diawali http:// atau https://")
         if source.file_path:
-            _assert_web_upload_path(Path(body.file_path))
-        try:
+            _assert_web_upload_path(Path(source.file_path))
+            try:
                 exists = Path(source.file_path).is_file()
             except OSError as e:
                 raise HTTPException(400, f"File tidak bisa diakses: {e}") from None
@@ -579,6 +688,7 @@ def create_session(body: SessionIn):
         raise HTTPException(400, "Jumlah klip 1 sampai 10")
     try:
         params = body.model_dump()
+        params["niche_id"] = body.niche_id
         params["sources"] = [
             {"url": s.url.strip() if s.url else None, "file_path": s.file_path}
             for s in sources
@@ -602,10 +712,23 @@ def list_sessions(limit: int = 50, offset: int = 0):
 def kanban(limit: int = 300):
     limit = max(1, min(500, limit))
     rows = db.all_(
-        "SELECT c.*, s.title AS session_title, s.source_url, s.stage AS session_stage "
-        "FROM clips c JOIN sessions s ON s.id=c.session_id "
+        "SELECT c.*, s.title AS session_title, s.source_url, s.stage AS session_stage, "
+        "n.name AS niche_name FROM clips c JOIN sessions s ON s.id=c.session_id "
+        "JOIN niches n ON n.id=c.niche_id "
         "ORDER BY c.updated_at DESC LIMIT ?", (limit,),
     )
+    if rows:
+        ids = [row["id"] for row in rows]
+        placeholders = ",".join("?" for _ in ids)
+        posts = db.all_(
+            f"SELECT clip_id, platform, scheduled_at, status, published_at FROM scheduled_posts "
+            f"WHERE clip_id IN ({placeholders}) ORDER BY scheduled_at", ids,
+        )
+        by_clip = {clip_id: [] for clip_id in ids}
+        for post in posts:
+            by_clip[post["clip_id"]].append(post)
+        for row in rows:
+            row["scheduled_posts"] = by_clip[row["id"]]
     return {"clips": rows}
 
 
@@ -829,7 +952,62 @@ def update_publishing(cid: str, body: PublishingPatch):
         "publish_status": body.status,
         "posted_platforms": json.dumps(platforms),
     })
+    for post in db.all_("SELECT * FROM scheduled_posts WHERE clip_id=?", (cid,)):
+        if post["platform"] in platforms:
+            db.update("scheduled_posts", post["id"], {
+                "status": "published",
+                "published_at": post["published_at"] or db.now(),
+            })
+        elif post["status"] == "published":
+            db.update("scheduled_posts", post["id"], {"status": "scheduled", "published_at": None})
     return db.one("SELECT publish_status, posted_platforms FROM clips WHERE id=?", (cid,))
+
+
+class ClipNichePatch(BaseModel):
+    niche_id: str
+
+
+@app.patch("/clips/{cid}/niche")
+def update_clip_niche(cid: str, body: ClipNichePatch):
+    clip = db.one("SELECT id, niche_id, status, posted_platforms FROM clips WHERE id=?", (cid,))
+    if not clip:
+        raise HTTPException(404, "klip tidak ada")
+    if clip["status"] in ("tracking", "rendering"):
+        raise HTTPException(409, "Tunggu hingga render klip selesai sebelum mengganti niche")
+    if not db.one("SELECT id FROM niches WHERE id=?", (body.niche_id,)):
+        raise HTTPException(400, "Pilih niche yang valid")
+    if clip["niche_id"] == body.niche_id:
+        return {"niche_id": body.niche_id, "scheduled_posts": db.all_(
+            "SELECT platform, scheduled_at, status FROM scheduled_posts WHERE clip_id=? ORDER BY scheduled_at",
+            (cid,),
+        )}
+    has_published = db.one(
+        "SELECT id FROM scheduled_posts WHERE clip_id=? AND status='published' LIMIT 1", (cid,),
+    )
+    if has_published or json.loads(clip["posted_platforms"] or "[]"):
+        raise HTTPException(409, "Niche tidak dapat diganti setelah klip ditandai sudah diposting")
+    with db.conn() as conn:
+        conn.execute("DELETE FROM scheduled_posts WHERE clip_id=? AND status='scheduled'", (cid,))
+        db.update("clips", cid, {"niche_id": body.niche_id}, transaction=conn)
+    if clip["status"] == "done":
+        import scheduling
+        result = scheduling.schedule_clip(cid)
+        return {"niche_id": body.niche_id, "scheduled_posts": result["posts"], "skipped": result["skipped"]}
+    return {"niche_id": body.niche_id, "scheduled_posts": []}
+
+
+@app.post("/clips/{cid}/schedule")
+def schedule_clip_posts(cid: str):
+    clip = db.one("SELECT id, status FROM clips WHERE id=?", (cid,))
+    if not clip:
+        raise HTTPException(404, "klip tidak ada")
+    if clip["status"] != "done":
+        raise HTTPException(400, "Klip harus berhasil dirender sebelum dijadwalkan")
+    try:
+        import scheduling
+        return scheduling.schedule_clip(cid)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/clips/{cid}/social-copy")

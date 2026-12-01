@@ -36,6 +36,13 @@ const STAGE_LABEL = { queued: 'Menunggu antrian', fetch: 'Ambil video', transcri
 // bobot tiap tahap terhadap total progres (render paling lama)
 const WEIGHT = { fetch: 0.15, transcribe: 0.30, detect: 0.10, render: 0.45 };
 const RUNNING = ['queued', 'fetch', 'transcribe', 'detect', 'render'];
+const NICHE_PLATFORMS = [
+  ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'],
+  ['facebook', 'Facebook'], ['other', 'Lainnya'],
+];
+const WEEKDAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+let nichesCache = [];
+let editingNicheId = null;
 let kanbanTimer = null;
 let kanbanLoading = false;
 
@@ -141,6 +148,8 @@ function show(view) {
   if (view !== 'session' && view !== 'editor' && es) { es.close(); es = null; }
   if (view !== 'editor') { const v = $('ed-video'); if (v) v.pause(); }
   if (view === 'history') loadHistory();
+  if (view === 'create') loadNicheOptions();
+  if (view === 'niches') loadNicheManager();
   clearInterval(kanbanTimer);
   kanbanTimer = null;
   if (view === 'kanban') {
@@ -291,9 +300,50 @@ $('compile-mode').addEventListener('change', () => {
 
 function updateRunButton() {
   const hasSource = sourceList().length > 0;
-  $('run').disabled = submitting || !hasSource || !ready.ok;
-  $('run').title = !hasSource ? 'Tempel link atau pilih file dulu' : !ready.ok ? 'Lengkapi pengaturan dulu' : '';
+  const niche = nichesCache.find((item) => item.id === $('video-niche').value);
+  const nicheReady = niche && niche.platforms.length > 0
+    && niche.platforms.every((platform) => (niche.schedules[platform] || []).length > 0);
+  $('run').disabled = submitting || !hasSource || !ready.ok || !nicheReady;
+  $('run').title = !hasSource ? 'Tempel link atau pilih file dulu'
+    : !ready.ok ? 'Lengkapi pengaturan dulu'
+      : !niche ? 'Pilih niche publikasi dulu'
+        : !nicheReady ? 'Atur platform dan jadwal niche di menu Niche' : '';
+  const note = $('video-niche-note');
+  if (!niche) note.textContent = 'Pilih niche dengan platform dan slot jadwal yang sudah diatur.';
+  else if (!niche.platforms.length) note.textContent = `${niche.name} belum memiliki platform aktif. Atur di menu Niche.`;
+  else {
+    const missing = niche.platforms.filter((platform) => !(niche.schedules[platform] || []).length);
+    note.textContent = missing.length
+      ? `Tambahkan slot jadwal untuk: ${missing.map((platform) => platformLabel(platform)).join(', ')}.`
+      : `Jadwal otomatis aktif untuk ${niche.platforms.map((platform) => platformLabel(platform)).join(', ')}.`;
+  }
 }
+
+function platformLabel(platform) {
+  return NICHE_PLATFORMS.find(([key]) => key === platform)?.[1] || platform;
+}
+
+function renderNicheOptions(preferredId = null) {
+  const select = $('video-niche');
+  const selected = preferredId || select.value;
+  select.innerHTML = '';
+  select.append(el('option', { value: '' }, 'Pilih niche…'));
+  nichesCache.forEach((niche) => select.append(
+    el('option', { value: niche.id, selected: niche.id === selected },
+      `${niche.name}${niche.platforms.length ? ` · ${niche.platforms.map(platformLabel).join(', ')}` : ' · atur platform'}`),
+  ));
+  if (!nichesCache.some((niche) => niche.id === selected)) select.value = '';
+  updateRunButton();
+}
+
+async function loadNicheOptions(preferredId = null) {
+  try {
+    nichesCache = (await api('/niches')).niches;
+    renderNicheOptions(preferredId);
+  } catch (e) { toast(e.message, true); }
+}
+$('video-niche').addEventListener('change', updateRunButton);
+$('open-niche-manager').addEventListener('click', () => show('niches'));
 
 async function refreshRunNote() {
   try {
@@ -322,12 +372,15 @@ $('run').onclick = async () => {
   const sources = sourceList();
   if (!sources.length) return toast('Tempel link video atau pilih file dulu.', true);
   if (sources.length > 10) return toast('Maksimal 10 sumber video dalam satu sesi.', true);
+  const nicheId = $('video-niche').value;
+  if (!nicheId) return toast('Pilih niche sebelum membuat video.', true);
   $('run').disabled = true;
   try {
     const compile = manualCompileMode || sources.length > 1;
     const s = await api('/sessions', {
       method: 'POST',
       body: {
+        niche_id: nicheId,
         sources,
         clip_count: compile ? 1 : Math.max(1, Math.min(10, parseInt($('count').value, 10) || 5)),
         clip_duration: durChoice.get(),
@@ -606,17 +659,19 @@ const KANBAN_COLUMNS = [
   { key: 'queued', label: 'Antrian' },
   { key: 'processing', label: 'Dalam proses' },
   { key: 'rendered', label: 'Sukses render' },
+  { key: 'scheduled', label: 'Terjadwal' },
   { key: 'ready', label: 'Siap post' },
   { key: 'posted', label: 'Sudah post' },
 ];
-const SOCIAL_PLATFORMS = [
-  ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'],
-  ['facebook', 'Facebook'], ['other', 'Lainnya'],
-];
+const SOCIAL_PLATFORMS = NICHE_PLATFORMS;
 
 function kanbanStatus(clip) {
   if (['tracking', 'rendering'].includes(clip.status)) return 'processing';
-  if (clip.status === 'done') return clip.publish_status === 'queued' ? 'rendered' : clip.publish_status;
+  if (clip.status === 'done') {
+    if (clip.publish_status === 'posted') return 'posted';
+    if ((clip.scheduled_posts || []).some((post) => post.status === 'scheduled')) return 'scheduled';
+    return clip.publish_status === 'queued' ? 'rendered' : clip.publish_status;
+  }
   return 'queued';
 }
 
@@ -627,6 +682,7 @@ async function loadKanban() {
   const horizontalScroll = board.scrollLeft;
   const laneScroll = [...board.querySelectorAll('.kanban-lane')].map((lane) => lane.scrollTop);
   try {
+    if (!nichesCache.length) nichesCache = (await api('/niches')).niches;
     const clips = (await api('/kanban')).clips;
     board.innerHTML = '';
     for (const column of KANBAN_COLUMNS) {
@@ -657,11 +713,28 @@ function kanbanCard(clip) {
     : el('p', { class: 'kanban-caption hint' }, clip.status === 'done' ? 'Caption AI belum tersedia.' : 'Caption dibuat setelah render berhasil.');
   const hashtags = clip.social_hashtags
     ? el('p', { class: 'kanban-hashtags' }, clip.social_hashtags) : null;
+  const schedules = clip.scheduled_posts || [];
+  const schedulePanel = schedules.length
+    ? el('div', { class: 'kanban-schedules' },
+      el('b', {}, 'Jadwal (waktu lokal)'),
+      schedules.map((post) => el('span', { class: 'kanban-schedule-row' },
+        `${platformLabel(post.platform)} · ${new Date(post.scheduled_at).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+          + (post.status === 'published' ? ' · sudah post' : ''),
+      )),
+      el('small', { class: 'hint' }, 'Jadwal disiapkan; unggah otomatis belum aktif.'),
+    ) : null;
   const card = el('article', { class: 'kanban-card' },
     image,
     el('div', { class: 'kanban-card-meta' },
       el('b', { class: 'kanban-card-title' }, title),
       el('span', { class: 'hint' }, `${clip.session_title || clip.source_url || 'Video'} · #${clip.rank}`),
+    ),
+    el('label', { class: 'kanban-niche' }, 'Niche',
+      el('select', {
+        onchange: (event) => updateClipNiche(clip, event.target.value),
+      }, nichesCache.map((niche) => el('option', {
+        value: niche.id, selected: niche.id === clip.niche_id,
+      }, niche.name))),
     ),
     clip.status === 'failed' ? el('p', { class: 'err' }, clip.error || 'Render gagal. Buka sesi untuk mencoba lagi.') : null,
     el('div', { class: 'kanban-social' }, caption, hashtags,
@@ -672,6 +745,10 @@ function kanbanCard(clip) {
             clip.social_generated_at ? 'Buat ulang AI' : 'Buat caption AI'),
         ) : null,
     ),
+    schedulePanel,
+    clip.status === 'done' && !schedules.length
+        ? el('button', { class: 'ghost xs', onclick: () => retryClipSchedule(clip) }, 'Isi jadwal otomatis')
+        : null,
     clip.status === 'done' ? el('div', { class: 'kanban-platforms' },
       el('span', { class: 'hint' }, 'Sudah diposting di:'),
       SOCIAL_PLATFORMS.map(([key, label]) => el('label', { class: 'platform-check' },
@@ -723,6 +800,178 @@ async function regenerateSocialCopy(clip) {
     toast('Caption dan hashtag AI berhasil dibuat.');
   } catch (e) { toast(e.message, true); }
 }
+
+async function updateClipNiche(clip, nicheId) {
+  try {
+    await api(`/clips/${clip.id}/niche`, { method: 'PATCH', body: { niche_id: nicheId } });
+    await loadKanban();
+    toast('Niche klip diperbarui dan jadwal disusun ulang.');
+  } catch (e) {
+    toast(e.message, true);
+    await loadKanban();
+  }
+}
+
+async function retryClipSchedule(clip) {
+  try {
+    const result = await api(`/clips/${clip.id}/schedule`, { method: 'POST' });
+    await loadKanban();
+    if (result.scheduled) toast(`${result.scheduled} jadwal berhasil dibuat.`);
+    else toast(result.skipped?.length
+      ? `Belum ada slot jadwal untuk: ${result.skipped.map(platformLabel).join(', ')}.`
+      : 'Tidak ada platform aktif pada niche ini.', true);
+  } catch (e) { toast(e.message, true); }
+}
+
+function addNicheSlot(list, slot = {}) {
+  list.parentElement?.querySelector('.niche-no-slots')?.remove();
+  const day = Number.isInteger(Number(slot.day)) ? Number(slot.day) : 0;
+  const daySelect = el('select', { 'aria-label': 'Hari posting' },
+    WEEKDAYS.map((label, index) => el('option', { value: index, selected: index === day }, label)),
+  );
+  const timeInput = el('input', { type: 'time', value: slot.time || '09:00', 'aria-label': 'Waktu posting' });
+  const row = el('div', { class: 'niche-slot' }, daySelect, timeInput,
+    el('button', { type: 'button', class: 'ghost xs', 'aria-label': 'Hapus slot',
+      onclick: () => {
+        row.remove();
+        const group = list.parentElement;
+        if (group && !list.querySelector('.niche-slot')) {
+          group.insertBefore(el('p', { class: 'hint niche-no-slots' }, 'Belum ada slot. Tambahkan hari dan waktu.'), list);
+        }
+      } }, 'Hapus'),
+  );
+  list.append(row);
+}
+
+function nicheFormData() {
+  const platforms = [...document.querySelectorAll('#niche-platform-options input:checked')].map((input) => input.value);
+  const schedules = {};
+  for (const platform of platforms) {
+    const group = [...document.querySelectorAll('.niche-schedule-group')]
+      .find((item) => item.dataset.platform === platform);
+    schedules[platform] = group
+      ? [...group.querySelectorAll('.niche-slot')].map((slot) => ({
+        day: Number(slot.querySelector('select').value),
+        time: slot.querySelector('input[type="time"]').value,
+      })).filter((slot) => slot.time)
+      : [];
+  }
+  return { name: $('niche-name').value.trim(), platforms, schedules };
+}
+
+function renderNicheScheduleEditor(schedules = {}) {
+  const host = $('niche-schedules');
+  host.innerHTML = '';
+  const platforms = [...document.querySelectorAll('#niche-platform-options input:checked')].map((input) => input.value);
+  if (!platforms.length) {
+    host.append(el('p', { class: 'hint niche-schedule-empty' }, 'Pilih platform untuk mengatur slot posting.'));
+    return;
+  }
+  for (const platform of platforms) {
+    const list = el('div', { class: 'niche-slot-list' });
+    const slots = schedules[platform] || [];
+    slots.forEach((slot) => addNicheSlot(list, slot));
+    const add = el('button', { type: 'button', class: 'ghost xs', onclick: () => addNicheSlot(list) }, 'Tambah slot');
+    host.append(el('section', { class: 'niche-schedule-group', 'data-platform': platform },
+      el('div', { class: 'row between' },
+        el('b', {}, platformLabel(platform)),
+        add,
+      ),
+      slots.length ? null : el('p', { class: 'hint niche-no-slots' }, 'Belum ada slot. Tambahkan hari dan waktu.'),
+      list,
+    ));
+  }
+}
+
+function resetNicheEditor() {
+  editingNicheId = null;
+  $('niche-name').value = '';
+  $('niche-form-title').textContent = 'Niche baru';
+  $('niche-cancel').classList.add('hidden');
+  document.querySelectorAll('#niche-platform-options input').forEach((input) => { input.checked = false; });
+  renderNicheScheduleEditor();
+}
+
+function fillNicheEditor(niche) {
+  editingNicheId = niche.id;
+  $('niche-name').value = niche.name;
+  $('niche-form-title').textContent = `Edit niche · ${niche.name}`;
+  $('niche-cancel').classList.remove('hidden');
+  document.querySelectorAll('#niche-platform-options input').forEach((input) => {
+    input.checked = niche.platforms.includes(input.value);
+  });
+  renderNicheScheduleEditor(niche.schedules);
+  $('niche-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderNicheList() {
+  const list = $('niche-list');
+  list.innerHTML = '';
+  if (!nichesCache.length) {
+    list.append(el('p', { class: 'hint' }, 'Belum ada niche.'));
+    return;
+  }
+  for (const niche of nichesCache) {
+    const configured = niche.platforms.filter((platform) => (niche.schedules[platform] || []).length);
+    const info = niche.platforms.length
+      ? `${niche.platforms.map(platformLabel).join(', ')} · ${configured.length}/${niche.platforms.length} platform terjadwal`
+      : 'Belum ada platform dan jadwal';
+    list.append(el('article', { class: 'niche-list-item' },
+      el('div', { class: 'niche-list-copy' },
+        el('b', {}, niche.name),
+        el('span', { class: 'hint' }, info),
+      ),
+      el('div', { class: 'row wrap' },
+        el('button', { class: 'ghost xs', onclick: () => fillNicheEditor(niche) }, 'Edit'),
+        el('button', { class: 'ghost xs', disabled: niche.is_default,
+          title: niche.is_default ? 'Niche bawaan tidak dapat dihapus' : '',
+          onclick: () => removeNiche(niche) }, 'Hapus'),
+      ),
+    ));
+  }
+}
+
+async function loadNicheManager(preferredId = null) {
+  try {
+    nichesCache = (await api('/niches')).niches;
+    renderNicheOptions(preferredId);
+    renderNicheList();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function removeNiche(niche) {
+  if (!confirm(`Hapus niche "${niche.name}"?`)) return;
+  try {
+    await api(`/niches/${niche.id}`, { method: 'DELETE' });
+    await loadNicheManager();
+    toast('Niche dihapus.');
+  } catch (e) { toast(e.message, true); }
+}
+
+document.querySelectorAll('#niche-platform-options input').forEach((input) => {
+  input.addEventListener('change', () => {
+    const schedules = nicheFormData().schedules;
+    renderNicheScheduleEditor(schedules);
+  });
+});
+$('niche-new').onclick = resetNicheEditor;
+$('niche-cancel').onclick = resetNicheEditor;
+$('niche-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const data = nicheFormData();
+  if (!data.platforms.length) return toast('Pilih minimal satu platform untuk niche ini.', true);
+  const missing = data.platforms.filter((platform) => !data.schedules[platform]?.length);
+  if (missing.length) return toast(`Tambahkan slot jadwal untuk: ${missing.map(platformLabel).join(', ')}.`, true);
+  try {
+    const saved = await api(editingNicheId ? `/niches/${editingNicheId}` : '/niches', {
+      method: editingNicheId ? 'PUT' : 'POST',
+      body: data,
+    });
+    await loadNicheManager(saved.id);
+    resetNicheEditor();
+    toast(`Niche "${saved.name}" tersimpan.`);
+  } catch (e) { toast(e.message, true); }
+});
 
 async function loadHistory() {
   const box = $('history-list');
@@ -3298,6 +3547,7 @@ async function init() {
         localStorage.setItem('klipku_last_seen_ver', h.app);
       } catch { /* abaikan */ }
       await refreshRunNote();
+      await loadNicheOptions();
       loadStyles();
       updateMoreSummary();
       pollActive();

@@ -9,7 +9,12 @@ def test_create_session_normalizes_current_sources(monkeypatch):
         return {"id": "test-session"}
 
     monkeypatch.setattr(server.pipeline, "create_session", create_session)
-    body = server.SessionIn(sources=[server.SourceIn(url=" https://example.com/video ")])
+    monkeypatch.setattr(server.db, "one", lambda *_args, **_kwargs: {
+        "id": "niche-test",
+        "platforms": '["youtube"]',
+        "schedules": '{"youtube":[{"day":0,"time":"09:00"}]}',
+    })
+    body = server.SessionIn(niche_id="niche-test", sources=[server.SourceIn(url=" https://example.com/video ")])
 
     result = server.create_session(body)
 
@@ -26,7 +31,12 @@ def test_create_session_keeps_legacy_url_list_support(monkeypatch):
         return {"id": "test-session"}
 
     monkeypatch.setattr(server.pipeline, "create_session", create_session)
-    body = server.SessionIn(urls=[" https://example.com/one ", "https://example.com/two"])
+    monkeypatch.setattr(server.db, "one", lambda *_args, **_kwargs: {
+        "id": "niche-test",
+        "platforms": '["youtube"]',
+        "schedules": '{"youtube":[{"day":0,"time":"09:00"}]}',
+    })
+    body = server.SessionIn(niche_id="niche-test", urls=[" https://example.com/one ", "https://example.com/two"])
 
     server.create_session(body)
 
@@ -38,6 +48,7 @@ def test_create_session_keeps_legacy_url_list_support(monkeypatch):
 
 def test_publishing_records_platforms_for_rendered_clip(monkeypatch):
     updates = []
+    monkeypatch.setattr(server.db, "all_", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(server.db, "one", lambda sql, args=(): (
         {"id": args[0], "status": "done"} if "SELECT id, status" in sql
         else {"publish_status": "posted", "posted_platforms": '["youtube","tiktok"]'}
@@ -62,3 +73,18 @@ def test_publishing_rejects_unrendered_clip(monkeypatch):
         assert exc.status_code == 400
     else:
         raise AssertionError("unrendered clips must not be marked ready")
+
+
+def test_create_session_rejects_niche_without_scheduled_platform(monkeypatch):
+    monkeypatch.setattr(server.db, "one", lambda *_args, **_kwargs: {
+        "id": "niche-test", "platforms": '["youtube"]', "schedules": "{}",
+    })
+    body = server.SessionIn(niche_id="niche-test", urls=["https://example.com/video"])
+
+    try:
+        server.create_session(body)
+    except server.HTTPException as exc:
+        assert exc.status_code == 400
+        assert "slot jadwal" in exc.detail
+    else:
+        raise AssertionError("niche must have at least one configured posting slot")

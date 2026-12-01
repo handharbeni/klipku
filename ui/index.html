@@ -36,6 +36,9 @@
   <button class="nav" data-view="kanban">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg><span>Kanban</span>
   </button>
+  <button class="nav" data-view="niches">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 1.7-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2h-2.4v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1L8 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H6.7v-2.4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9L8 8.6l1.7-1.7.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5v-.2h2.4v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.7 1.7-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.2V14h-.2a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Niche</span>
+  </button>
   <button class="nav" data-view="settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Pengaturan</span>
   </button>
@@ -70,6 +73,17 @@
         <h1 id="create-h">Buat klip</h1>
         <p class="hint">Tempel 1 atau beberapa link sekaligus, atur gaya di kanan, lalu klik Buat klip.</p>
       </div>
+    </div>
+
+    <div class="block">
+      <h2>Niche publikasi</h2>
+      <div class="row gap-l wrap">
+        <select id="video-niche" aria-label="Pilih niche publikasi">
+          <option value="">Pilih niche…</option>
+        </select>
+        <button class="ghost sm" id="open-niche-manager" type="button">Kelola niche &amp; jadwal</button>
+      </div>
+      <p class="hint" id="video-niche-note">Pilih niche dengan platform dan slot jadwal yang sudah diatur.</p>
     </div>
 
     <div class="block">
@@ -581,6 +595,44 @@
       <button class="ghost sm" id="kanban-refresh" type="button">Muat ulang</button>
     </div>
     <div class="kanban-board" id="kanban-board"></div>
+  </section>
+
+  <section id="view-niches" class="view">
+    <div class="row between head">
+      <div>
+        <h1>Niche &amp; jadwal</h1>
+        <p class="hint">Atur platform dan slot mingguan. Klip yang selesai dirender otomatis masuk ke slot kosong berikutnya; autopost langsung memerlukan integrasi akun/API resmi dan belum aktif.</p>
+      </div>
+      <button class="primary sm" id="niche-new" type="button">Niche baru</button>
+    </div>
+    <div class="niche-layout">
+      <div class="panel">
+        <h2>Niche tersimpan</h2>
+        <div class="niche-list" id="niche-list"></div>
+      </div>
+      <form class="panel niche-form" id="niche-form">
+        <h2 id="niche-form-title">Niche baru</h2>
+        <label class="lbl" for="niche-name">Nama niche</label>
+        <input id="niche-name" maxlength="60" required placeholder="Contoh: Edukasi finansial">
+        <fieldset class="niche-platform-fieldset">
+          <legend>Platform &amp; slot mingguan</legend>
+          <p class="hint">Pilih satu atau beberapa platform, lalu atur hari dan waktu posting. Waktu memakai zona lokal perangkat.</p>
+          <div class="niche-platform-options" id="niche-platform-options">
+            <label><input type="checkbox" value="youtube"> YouTube</label>
+            <label><input type="checkbox" value="tiktok"> TikTok</label>
+            <label><input type="checkbox" value="instagram"> Instagram</label>
+            <label><input type="checkbox" value="facebook"> Facebook</label>
+            <label><input type="checkbox" value="other"> Lainnya</label>
+          </div>
+        </fieldset>
+        <div class="niche-schedules" id="niche-schedules"></div>
+        <p class="hint">Setiap platform aktif perlu minimal satu slot agar klip otomatis masuk antrean jadwal.</p>
+        <div class="row wrap">
+          <button class="primary" type="submit">Simpan niche</button>
+          <button class="ghost hidden" id="niche-cancel" type="button">Batal edit</button>
+        </div>
+      </form>
+    </div>
   </section>
 
   <!-- S12 + S13: Pengaturan 4-Tab -->

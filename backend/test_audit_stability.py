@@ -315,6 +315,7 @@ class TestAggregateFailureReporting:
             patch.object(pipeline, "result_dir", return_value=fake_result_dir),
             patch.object(pipeline, "work_dir", return_value=fake_work),
             patch.object(pipeline, "watermark_settings", return_value={}),
+            patch("scheduling.schedule_session", return_value={"scheduled": 0, "skipped": []}),
             patch.object(pipeline, "clip_segments", return_value=[(0, 10)]),
             patch.object(pathlib.Path, "exists", return_value=True),
         ]
