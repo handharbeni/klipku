@@ -40,6 +40,7 @@ const NICHE_PLATFORMS = [
   ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'],
   ['facebook', 'Facebook'], ['other', 'Lainnya'],
 ];
+const FACEBOOK_HOME = 'https://www.facebook.com/';
 const WEEKDAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 let nichesCache = [];
 let editingNicheId = null;
@@ -714,6 +715,7 @@ function kanbanCard(clip) {
   const hashtags = clip.social_hashtags
     ? el('p', { class: 'kanban-hashtags' }, clip.social_hashtags) : null;
   const schedules = clip.scheduled_posts || [];
+  const facebookScheduled = schedules.some((post) => post.platform === 'facebook');
   const youtubePost = schedules.find((post) => post.platform === 'youtube');
   const youtubeManaged = Boolean(clip.youtube_account_id && youtubePost
     && (['pending', 'uploading', 'uploaded'].includes(youtubePost.youtube_status)
@@ -741,8 +743,10 @@ function kanbanCard(clip) {
         );
       }),
       el('small', { class: 'hint' }, schedules.some((post) => post.platform === 'youtube')
-        ? 'YouTube diunggah sebagai private lalu dipublikasikan pada jadwal; platform lain masih berupa antrean lokal.'
-        : 'Jadwal platform selain YouTube masih berupa antrean lokal.'),
+        ? `YouTube diunggah sebagai private lalu dipublikasikan pada jadwal.${facebookScheduled ? ' Facebook Professional Mode perlu diposting manual.' : ' Platform lain masih berupa antrean lokal.'}`
+        : facebookScheduled
+          ? 'Jadwal Facebook adalah pengingat; siapkan video dan caption lalu publikasikan manual di profil.'
+          : 'Jadwal platform selain YouTube masih berupa antrean lokal.'),
     ) : null;
   const card = el('article', { class: 'kanban-card' },
     image,
@@ -767,6 +771,13 @@ function kanbanCard(clip) {
         ) : null,
     ),
     schedulePanel,
+    clip.status === 'done' ? el('div', { class: 'row wrap kanban-actions' },
+      el('button', {
+        class: 'ghost xs',
+        onclick: () => prepareFacebookPost(clip),
+        title: 'Siapkan MP4 dan caption; posting tetap dilakukan manual di Facebook.',
+      }, 'Siapkan posting Facebook'),
+    ) : null,
     clip.status === 'done' && !schedules.length
         ? el('button', { class: 'ghost xs', onclick: () => retryClipSchedule(clip) }, 'Isi jadwal otomatis')
         : null,
@@ -818,6 +829,43 @@ async function copySocialText(clip) {
     await navigator.clipboard.writeText(text);
     toast('Caption dan hashtag disalin.');
   } catch (e) { toast(`Tidak bisa menyalin caption: ${e.message}`, true); }
+}
+
+function prepareFacebookPost(clip) {
+  const text = [clip.social_caption, clip.social_hashtags].filter(Boolean).join('\n\n');
+  if (!clip.output_path || !text) {
+    toast('Pastikan video sudah dirender dan caption AI sudah tersedia.', true);
+    return;
+  }
+
+  const tasks = [];
+  try {
+    tasks.push(Promise.resolve(navigator.clipboard.writeText(text)));
+  } catch (e) {
+    tasks.push(Promise.reject(e));
+  }
+  try {
+    if (isWeb) {
+      const link = el('a', {
+        href: media(`/clips/${clip.id}/video`),
+        download: `clip-${clip.rank}.mp4`,
+      });
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } else {
+      tasks.push(Promise.resolve(K.showItem(clip.output_path)));
+    }
+    tasks.push(Promise.resolve(K.openExternal(FACEBOOK_HOME)));
+  } catch (e) {
+    tasks.push(Promise.reject(e));
+  }
+
+  Promise.all(tasks).then(() => {
+    toast('Video disiapkan, caption disalin, dan Facebook dibuka. Unggah lalu publikasikan secara manual.');
+  }).catch((e) => {
+    toast(`Gagal menyiapkan posting Facebook: ${e.message}`, true);
+  });
 }
 
 async function regenerateSocialCopy(clip) {
