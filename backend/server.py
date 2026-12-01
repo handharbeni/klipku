@@ -39,7 +39,7 @@ from variants import Format, Resolution, router as export_router  # noqa: E402
 from config import COOKIES_FILE, DENO, FFMPEG, GITHUB_REPO, PROVIDERS, SHELL_VERSION, TOKEN, YUNET  # noqa: E402
 from server_util import first_line, run  # noqa: E402
 
-VERSION = "2.1.2"
+VERSION = "2.1.3"
 app = FastAPI(title="Klipku backend", version=VERSION)
 app.include_router(export_router)
 app.add_middleware(
