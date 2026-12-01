@@ -717,6 +717,10 @@ function kanbanCard(clip) {
   const schedules = clip.scheduled_posts || [];
   const facebookScheduled = schedules.some((post) => post.platform === 'facebook');
   const youtubePost = schedules.find((post) => post.platform === 'youtube');
+  const tiktokPost = schedules.find((post) => post.platform === 'tiktok');
+  const tiktokManaged = Boolean(clip.tiktok_account_id && tiktokPost
+    && ['uploading', 'processing'].includes(tiktokPost.tiktok_status));
+  const tiktokLocked = Boolean(tiktokPost?.tiktok_publish_id && tiktokPost.tiktok_status === 'published');
   const youtubeManaged = Boolean(clip.youtube_account_id && youtubePost
     && (['pending', 'uploading', 'uploaded'].includes(youtubePost.youtube_status)
       || (youtubePost.youtube_status === 'published' && youtubePost.youtube_video_id)));
@@ -736,14 +740,26 @@ function kanbanCard(clip) {
           needs_auth: ' · hubungkan ulang channel YouTube',
           uploading: ' · sedang upload',
         }[post.youtube_status] || '') : '';
+        const tiktokState = post.platform === 'tiktok' ? ({
+          pending: clip.social_generated_at ? ' · menunggu jadwal upload' : ' · menunggu caption AI',
+          uploading: ` · sedang upload${post.tiktok_uploaded_bytes ? ` (${Math.round(post.tiktok_uploaded_bytes / 1048576)} MB)` : ''}`,
+          processing: ' · diproses TikTok',
+          inbox: ' · di Inbox TikTok; selesaikan di aplikasi',
+          published: ' · sudah diposting di TikTok',
+          failed: ` · upload gagal: ${post.tiktok_error || 'coba ulang'}`,
+          needs_account: ' · hubungkan akun pada niche',
+          needs_auth: ' · hubungkan ulang akun TikTok',
+        }[post.tiktok_status] || '') : '';
         return el('span', { class: 'kanban-schedule-row' },
           `${platformLabel(post.platform)} · ${timeLabel}`
-            + (post.status === 'published' && post.youtube_status !== 'published' ? ' · sudah post' : '')
-            + youtubeState,
+            + (post.status === 'published' && !['youtube', 'tiktok'].includes(post.platform) ? ' · sudah post' : '')
+            + youtubeState + tiktokState,
         );
       }),
       el('small', { class: 'hint' }, schedules.some((post) => post.platform === 'youtube')
-        ? `YouTube diunggah sebagai private lalu dipublikasikan pada jadwal.${facebookScheduled ? ' Facebook Professional Mode perlu diposting manual.' : ' Platform lain masih berupa antrean lokal.'}`
+        ? `YouTube diunggah sebagai private lalu dipublikasikan pada jadwal.${tiktokPost ? ' TikTok mengirim video ke Inbox; selesaikan posting di aplikasi TikTok.' : facebookScheduled ? ' Facebook Professional Mode perlu diposting manual.' : ' Platform lain masih berupa antrean lokal.'}`
+        : tiktokPost
+          ? 'Video TikTok diunggah ke Inbox pada jadwal; buka notifikasi di aplikasi TikTok untuk menyelesaikan posting.'
         : facebookScheduled
           ? 'Jadwal Facebook adalah pengingat; siapkan video dan caption lalu publikasikan manual di profil.'
           : 'Jadwal platform selain YouTube masih berupa antrean lokal.'),
@@ -786,7 +802,8 @@ function kanbanCard(clip) {
       SOCIAL_PLATFORMS.map(([key, label]) => el('label', { class: 'platform-check' },
         el('input', {
           type: 'checkbox', checked: platforms.includes(key),
-          disabled: key === 'youtube' && youtubeManaged,
+          disabled: (key === 'youtube' && youtubeManaged)
+            || (key === 'tiktok' && (tiktokManaged || tiktokLocked)),
           onchange: (event) => updatePublishedPlatforms(clip, key, event.target.checked) }),
         label,
       )),
@@ -796,6 +813,10 @@ function kanbanCard(clip) {
       .map((post) => el('button', {
         class: 'ghost xs', onclick: () => retryYoutubeUpload(post),
       }, 'Coba ulang upload YouTube')),
+    schedules.filter((post) => post.platform === 'tiktok' && post.tiktok_status === 'failed')
+      .map((post) => el('button', {
+        class: 'ghost xs', onclick: () => retryTikTokUpload(post),
+      }, 'Coba ulang upload TikTok')),
     el('div', { class: 'row wrap kanban-actions' },
       kanbanStatus(clip) === 'rendered'
         ? el('button', { class: 'primary xs', onclick: () => setPublishStatus(clip, 'ready') }, 'Siap post')
@@ -907,6 +928,14 @@ async function retryYoutubeUpload(post) {
   } catch (e) { toast(e.message, true); }
 }
 
+async function retryTikTokUpload(post) {
+  try {
+    await api(`/scheduled-posts/${post.id}/tiktok/retry`, { method: 'POST' });
+    await loadKanban();
+    toast('Upload TikTok masuk antrean ulang.');
+  } catch (e) { toast(e.message, true); }
+}
+
 function addNicheSlot(list, slot = {}) {
   list.parentElement?.querySelector('.niche-no-slots')?.remove();
   const day = Number.isInteger(Number(slot.day)) ? Number(slot.day) : 0;
@@ -975,6 +1004,7 @@ function resetNicheEditor() {
   document.querySelectorAll('#niche-platform-options input').forEach((input) => { input.checked = false; });
   renderNicheScheduleEditor();
   renderNicheYoutubeAccount();
+  renderNicheTikTokAccount();
 }
 
 function fillNicheEditor(niche) {
@@ -987,6 +1017,7 @@ function fillNicheEditor(niche) {
   });
   renderNicheScheduleEditor(niche.schedules);
   renderNicheYoutubeAccount(niche);
+  renderNicheTikTokAccount(niche);
   $('niche-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1006,6 +1037,24 @@ function renderNicheYoutubeAccount(niche = null) {
   $('niche-youtube-connect').textContent = account ? 'Ganti channel YouTube' : 'Hubungkan channel YouTube';
   $('niche-youtube-disconnect').classList.toggle('hidden', !account);
   $('niche-youtube-disconnect').disabled = isWeb || !editingNicheId;
+}
+
+function renderNicheTikTokAccount(niche = null) {
+  const enabled = document.querySelector('#niche-platform-options input[value="tiktok"]').checked;
+  const panel = $('niche-tiktok-account');
+  panel.classList.toggle('hidden', !enabled);
+  const current = niche || nichesCache.find((item) => item.id === editingNicheId);
+  const account = current?.tiktok_account;
+  $('niche-tiktok-status').textContent = isWeb
+    ? 'Upload TikTok hanya tersedia di aplikasi desktop lokal.'
+    : account
+      ? `Tersambung: ${account.display_name} · ${account.open_id}`
+      : editingNicheId ? 'Belum ada akun TikTok tersambung untuk niche ini.'
+        : 'Simpan niche terlebih dahulu sebelum menghubungkan akun.';
+  $('niche-tiktok-connect').disabled = isWeb || !editingNicheId;
+  $('niche-tiktok-connect').textContent = account ? 'Ganti akun TikTok' : 'Hubungkan akun TikTok';
+  $('niche-tiktok-disconnect').classList.toggle('hidden', !account);
+  $('niche-tiktok-disconnect').disabled = isWeb || !editingNicheId;
 }
 
 async function connectYoutubeChannel() {
@@ -1038,6 +1087,49 @@ async function connectYoutubeChannel() {
   }
 }
 
+async function connectTikTokAccount() {
+  if (!editingNicheId) return toast('Simpan niche terlebih dahulu.', true);
+  if (isWeb) return toast('Upload TikTok hanya tersedia di aplikasi desktop lokal.', true);
+  const nicheId = editingNicheId;
+  const button = $('niche-tiktok-connect');
+  button.disabled = true;
+  try {
+    const flow = await api(`/niches/${nicheId}/tiktok/connect`, { method: 'POST' });
+    K.openExternal(flow.auth_url);
+    toast('Selesaikan otorisasi TikTok di browser yang terbuka.');
+    for (let attempt = 0; attempt < 150; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const state = await api(`/tiktok/oauth/flows/${flow.flow_id}`);
+      if (state.status === 'connected') {
+        await loadNicheManager(nicheId);
+        const updated = nichesCache.find((item) => item.id === nicheId);
+        if (updated) fillNicheEditor(updated);
+        toast(`Akun TikTok ${state.display_name} tersambung.`);
+        return;
+      }
+      if (state.status === 'failed') throw new Error(state.error || 'Otorisasi TikTok gagal.');
+    }
+    toast('Waktu menunggu otorisasi habis. Coba hubungkan ulang.', true);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function disconnectTikTokAccount() {
+  if (!editingNicheId) return;
+  if (!confirm('Lepas akun TikTok dari niche ini?')) return;
+  const nicheId = editingNicheId;
+  try {
+    await api(`/niches/${nicheId}/tiktok`, { method: 'DELETE' });
+    await loadNicheManager(nicheId);
+    const updated = nichesCache.find((item) => item.id === nicheId);
+    if (updated) fillNicheEditor(updated);
+    toast('Akun TikTok dilepas.');
+  } catch (e) { toast(e.message, true); }
+}
+
 async function disconnectYoutubeChannel() {
   if (!editingNicheId) return;
   if (!confirm('Lepas channel YouTube dari niche ini?')) return;
@@ -1066,11 +1158,15 @@ function renderNicheList() {
     const channelInfo = niche.youtube_account
       ? `YouTube: ${niche.youtube_account.channel_title}`
       : niche.platforms.includes('youtube') ? 'YouTube belum tersambung' : '';
+    const tiktokInfo = niche.tiktok_account
+      ? `TikTok: ${niche.tiktok_account.display_name}`
+      : niche.platforms.includes('tiktok') ? 'TikTok belum tersambung' : '';
     list.append(el('article', { class: 'niche-list-item' },
       el('div', { class: 'niche-list-copy' },
         el('b', {}, niche.name),
         el('span', { class: 'hint' }, info),
         channelInfo ? el('span', { class: 'hint' }, channelInfo) : null,
+        tiktokInfo ? el('span', { class: 'hint' }, tiktokInfo) : null,
       ),
       el('div', { class: 'row wrap' },
         el('button', { class: 'ghost xs', onclick: () => fillNicheEditor(niche) }, 'Edit'),
@@ -1104,12 +1200,15 @@ document.querySelectorAll('#niche-platform-options input').forEach((input) => {
     const schedules = nicheFormData().schedules;
     renderNicheScheduleEditor(schedules);
     renderNicheYoutubeAccount();
+    renderNicheTikTokAccount();
   });
 });
 $('niche-new').onclick = resetNicheEditor;
 $('niche-cancel').onclick = resetNicheEditor;
 $('niche-youtube-connect').onclick = connectYoutubeChannel;
 $('niche-youtube-disconnect').onclick = disconnectYoutubeChannel;
+$('niche-tiktok-connect').onclick = connectTikTokAccount;
+$('niche-tiktok-disconnect').onclick = disconnectTikTokAccount;
 $('niche-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const data = nicheFormData();
@@ -1173,6 +1272,7 @@ async function loadSettings() {
   fillWatermark(st.settings);
   fillCookies(st.settings);
   await loadYoutubeOAuthSettings();
+  await loadTikTokOAuthSettings();
   if (st.settings.theme) applyTheme(st.settings.theme, false);
   if (APP_VERSION && !$('app-ver-status').dataset.checked) {
     $('app-ver-status').textContent = `Versi ${APP_VERSION}`;
@@ -1271,6 +1371,56 @@ $('youtube-client-clear').onclick = async () => {
     });
     await loadYoutubeOAuthSettings();
     toast('Kredensial OAuth YouTube dihapus.');
+  } catch (e) { toast(e.message, true); }
+};
+
+async function loadTikTokOAuthSettings() {
+  const panel = $('tiktok-oauth-panel');
+  if (isWeb) {
+    panel.classList.add('hidden');
+    return;
+  }
+  try {
+    const status = await api('/tiktok/oauth-client');
+    $('tiktok-client-key').value = status.client_key || '';
+    $('tiktok-client-secret').value = '';
+    $('tiktok-client-secret').placeholder = status.client_secret_configured
+      ? 'tersimpan (kosongkan untuk tetap memakai)' : 'tempel Client Secret';
+    $('tiktok-client-status').textContent = status.configured
+      ? 'Kredensial tersimpan di penyimpanan sistem.' : 'TikTok belum dikonfigurasi.';
+    $('tiktok-client-status').className = `hint ${status.configured ? 'ok' : ''}`;
+  } catch (e) {
+    $('tiktok-client-status').textContent = e.message;
+    $('tiktok-client-status').className = 'hint bad';
+  }
+}
+
+$('tiktok-client-save').onclick = async () => {
+  try {
+    const status = await api('/tiktok/oauth-client', {
+      method: 'PUT',
+      body: {
+        client_key: $('tiktok-client-key').value.trim(),
+        client_secret: $('tiktok-client-secret').value,
+      },
+    });
+    $('tiktok-client-key').value = status.client_key || '';
+    $('tiktok-client-secret').value = '';
+    await loadTikTokOAuthSettings();
+    toast('Kredensial TikTok disimpan dengan aman.');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('tiktok-open-dev').onclick = () => K.openExternal('https://developers.tiktok.com/apps/');
+
+$('tiktok-client-clear').onclick = async () => {
+  if (!confirm('Hapus kredensial TikTok yang tersimpan?')) return;
+  try {
+    await api('/tiktok/oauth-client', {
+      method: 'PUT', body: { client_key: '', client_secret: '' },
+    });
+    await loadTikTokOAuthSettings();
+    toast('Kredensial TikTok dihapus.');
   } catch (e) { toast(e.message, true); }
 };
 

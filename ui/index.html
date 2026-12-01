@@ -635,6 +635,15 @@
           </div>
           <p class="hint">Pilih akun Google yang memiliki channel target. Versi ini memerlukan satu channel per akun Google agar video tidak salah terkirim.</p>
         </section>
+        <section class="niche-tiktok-account hidden" id="niche-tiktok-account">
+          <h3>Akun TikTok untuk niche ini</h3>
+          <p class="hint" id="niche-tiktok-status">Belum ada akun tersambung.</p>
+          <div class="row wrap">
+            <button class="ghost sm" id="niche-tiktok-connect" type="button">Hubungkan akun TikTok</button>
+            <button class="ghost sm hidden" id="niche-tiktok-disconnect" type="button">Lepas akun</button>
+          </div>
+          <p class="hint">Klipku mengunggah video ke Inbox TikTok pada waktu jadwal. Buka notifikasi di aplikasi TikTok untuk menambahkan caption dan menyelesaikan posting.</p>
+        </section>
         <p class="hint">Setiap platform aktif perlu minimal satu slot agar klip otomatis masuk antrean jadwal.</p>
         <div class="row wrap">
           <button class="primary" type="submit">Simpan niche</button>
@@ -829,6 +838,32 @@
           <span class="hint" id="youtube-client-status">Memeriksa konfigurasi…</span>
         </div>
         <p class="hint">Video akan diunggah sebagai private segera setelah render, lalu YouTube memublikasikannya pada jadwal. Autopost ini hanya berjalan di aplikasi desktop lokal.</p>
+      </div>
+      <div class="panel" id="tiktok-oauth-panel">
+        <h2>Upload video ke Inbox TikTok</h2>
+        <p class="hint">Membutuhkan aplikasi TikTok for Developers dengan Login Kit dan Content Posting API, serta scope <code>user.info.basic</code> dan <code>video.upload</code> yang disetujui. Client Secret dan token disimpan di Keychain / Credential Manager.</p>
+        <ol class="hint">
+          <li>Buat aplikasi di TikTok for Developers dan aktifkan Login Kit (Desktop) serta Content Posting API (Upload).</li>
+          <li>Daftarkan Redirect URI <code>http://127.0.0.1:*/callback/</code> pada konfigurasi Login Kit.</li>
+          <li>Tambahkan scope <code>user.info.basic</code> dan <code>video.upload</code>, lalu masukkan Client Key dan Client Secret di bawah.</li>
+        </ol>
+        <button class="ghost sm" id="tiktok-open-dev" type="button">Buka TikTok for Developers</button>
+        <div class="grid2">
+          <div>
+            <label class="lbl" for="tiktok-client-key">Client Key</label>
+            <input id="tiktok-client-key" type="text" autocomplete="off">
+          </div>
+          <div>
+            <label class="lbl" for="tiktok-client-secret">Client Secret</label>
+            <input id="tiktok-client-secret" type="password" autocomplete="new-password" placeholder="Tidak tersimpan">
+          </div>
+        </div>
+        <div class="row mt wrap">
+          <button class="primary sm" id="tiktok-client-save" type="button">Simpan TikTok</button>
+          <button class="ghost sm" id="tiktok-client-clear" type="button">Hapus kredensial</button>
+          <span class="hint" id="tiktok-client-status">Memeriksa konfigurasi…</span>
+        </div>
+        <p class="hint">Pada waktu jadwal, aplikasi desktop mengunggah video ke Inbox TikTok. TikTok akan meminta kreator membuka notifikasi, mengedit, dan memublikasikan video secara manual; ini bukan Direct Post otomatis.</p>
       </div>
       <div class="panel">
         <h2>Folder hasil</h2>

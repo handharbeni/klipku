@@ -37,13 +37,13 @@ def init():
         c.executescript(SCHEMA.read_text(encoding="utf-8"))
     _migrate(c)
     c.executescript(SCHEMA.with_name("export_schema.sql").read_text(encoding="utf-8"))
-    # sesi yang terputus karena app ditutup paksa: tandai error, jangan menggantung
+    # Sesi yang backend-nya terhenti harus bisa dicoba lagi, bukan menggantung.
     c.execute(
-        "UPDATE sessions SET stage='error', error='App ditutup saat proses berjalan', updated_at=? "
+        "UPDATE sessions SET stage='error', error='Backend berhenti saat proses berjalan', updated_at=? "
         "WHERE stage IN ('queued','fetch','transcribe','detect','render')",
         (now(),),
     )
-    c.execute("UPDATE clips SET status='failed', error='App ditutup saat render' WHERE status IN ('tracking','rendering')")
+    c.execute("UPDATE clips SET status='failed', error='Backend berhenti saat render' WHERE status IN ('tracking','rendering')")
     c.commit()
 
 
@@ -55,11 +55,17 @@ def _migrate(c):
         "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
     )
     c.execute(
+        "CREATE TABLE IF NOT EXISTS tiktok_accounts ("
+        "id TEXT PRIMARY KEY, open_id TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, "
+        "access_expires_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
+    c.execute(
         "CREATE TABLE IF NOT EXISTS niches ("
         "id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, "
         "platforms TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(platforms)), "
         "schedules TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(schedules)), "
         "youtube_account_id TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL, "
+        "tiktok_account_id TEXT REFERENCES tiktok_accounts(id) ON DELETE SET NULL, "
         "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
     )
     niche_cols = {r[1] for r in c.execute("PRAGMA table_info(niches)")}
@@ -67,6 +73,11 @@ def _migrate(c):
         c.execute(
             "ALTER TABLE niches ADD COLUMN youtube_account_id TEXT "
             "REFERENCES youtube_accounts(id) ON DELETE SET NULL"
+        )
+    if "tiktok_account_id" not in niche_cols:
+        c.execute(
+            "ALTER TABLE niches ADD COLUMN tiktok_account_id TEXT "
+            "REFERENCES tiktok_accounts(id) ON DELETE SET NULL"
         )
     scols = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
     if "niche_id" not in scols:
@@ -129,6 +140,15 @@ def _migrate(c):
         "youtube_next_attempt_at": "TEXT",
         "youtube_error": "TEXT",
         "youtube_uploaded_at": "TEXT",
+        "tiktok_status": "TEXT NOT NULL DEFAULT 'pending' "
+            "CHECK (tiktok_status IN ('pending','uploading','processing','inbox','published','failed','needs_account','needs_auth'))",
+        "tiktok_publish_id": "TEXT",
+        "tiktok_upload_url": "TEXT",
+        "tiktok_uploaded_bytes": "INTEGER NOT NULL DEFAULT 0",
+        "tiktok_attempts": "INTEGER NOT NULL DEFAULT 0",
+        "tiktok_next_attempt_at": "TEXT",
+        "tiktok_error": "TEXT",
+        "tiktok_uploaded_at": "TEXT",
     }
     for column, definition in post_migrations.items():
         if column not in post_cols:
@@ -140,6 +160,11 @@ def _migrate(c):
         "CREATE INDEX IF NOT EXISTS scheduled_posts_youtube_work_idx "
         "ON scheduled_posts (youtube_status, youtube_next_attempt_at, scheduled_at) "
         "WHERE platform='youtube'"
+    )
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS scheduled_posts_tiktok_work_idx "
+        "ON scheduled_posts (tiktok_status, tiktok_next_attempt_at, scheduled_at) "
+        "WHERE platform='tiktok'"
     )
     ts = now()
     c.execute(

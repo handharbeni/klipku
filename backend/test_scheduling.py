@@ -65,10 +65,15 @@ def test_migrate_legacy_schema_adds_default_niche_and_schedule_tables():
     assert "niche_id" in {row[1] for row in connection.execute("PRAGMA table_info(sessions)")}
     assert "niche_id" in {row[1] for row in connection.execute("PRAGMA table_info(clips)")}
     assert "youtube_account_id" in {row[1] for row in connection.execute("PRAGMA table_info(niches)")}
+    assert "tiktok_account_id" in {row[1] for row in connection.execute("PRAGMA table_info(niches)")}
     assert connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_posts'",
     ).fetchone()
     assert "youtube_status" in {row[1] for row in connection.execute("PRAGMA table_info(scheduled_posts)")}
+    assert "tiktok_status" in {row[1] for row in connection.execute("PRAGMA table_info(scheduled_posts)")}
+    assert connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tiktok_accounts'",
+    ).fetchone()
     assert connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='youtube_accounts'",
     ).fetchone()

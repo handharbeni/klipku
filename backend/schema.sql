@@ -15,12 +15,22 @@ CREATE TABLE youtube_accounts (
   updated_at    TEXT NOT NULL
 );
 
+CREATE TABLE tiktok_accounts (
+  id            TEXT PRIMARY KEY,
+  open_id       TEXT NOT NULL UNIQUE,
+  display_name  TEXT NOT NULL,
+  access_expires_at TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
 CREATE TABLE niches (
   id         TEXT PRIMARY KEY,
   name       TEXT NOT NULL UNIQUE,
   platforms  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(platforms)),
   schedules  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(schedules)),
   youtube_account_id TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL,
+  tiktok_account_id TEXT REFERENCES tiktok_accounts(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -154,6 +164,15 @@ CREATE TABLE scheduled_posts (
   youtube_next_attempt_at TEXT,
   youtube_error TEXT,
   youtube_uploaded_at TEXT,
+  tiktok_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (tiktok_status IN ('pending','uploading','processing','inbox','published','failed','needs_account','needs_auth')),
+  tiktok_publish_id TEXT,
+  tiktok_upload_url TEXT,
+  tiktok_uploaded_bytes INTEGER NOT NULL DEFAULT 0,
+  tiktok_attempts INTEGER NOT NULL DEFAULT 0,
+  tiktok_next_attempt_at TEXT,
+  tiktok_error TEXT,
+  tiktok_uploaded_at TEXT,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL,
   UNIQUE (clip_id, platform)
@@ -163,6 +182,8 @@ CREATE UNIQUE INDEX scheduled_posts_slot_idx
   ON scheduled_posts (platform, scheduled_at) WHERE status='scheduled';
 CREATE INDEX scheduled_posts_youtube_work_idx
   ON scheduled_posts (youtube_status, youtube_next_attempt_at, scheduled_at) WHERE platform='youtube';
+CREATE INDEX scheduled_posts_tiktok_work_idx
+  ON scheduled_posts (tiktok_status, tiktok_next_attempt_at, scheduled_at) WHERE platform='tiktok';
 
 -- Hasil face tracking per klip (cache, supaya render ulang tidak tracking ulang)
 -- path = [{"t":0.0,"cx":0.52,"cy":0.31,"w":0.18}] koordinat ternormalisasi 0..1, sudah dihaluskan

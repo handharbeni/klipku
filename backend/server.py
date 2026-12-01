@@ -37,6 +37,7 @@ import db  # noqa: E402
 import keys  # noqa: E402
 import pipeline  # noqa: E402
 import styles  # noqa: E402
+import tiktok  # noqa: E402
 import youtube  # noqa: E402
 from variants import Format, Resolution, router as export_router  # noqa: E402
 from config import COOKIES_FILE, DENO, FFMPEG, GITHUB_REPO, PROVIDERS, SHELL_VERSION, TOKEN, YUNET  # noqa: E402
@@ -87,6 +88,7 @@ def startup():
     styles.seed()
     pipeline.start_worker()
     youtube.start_worker()
+    tiktok.start_worker()
 
 
 # ---------- sistem ----------
@@ -532,11 +534,19 @@ def _niche_response(row):
         )
         if row.get("youtube_account_id") else None
     )
+    tiktok_account = (
+        db.one(
+            "SELECT id, open_id, display_name FROM tiktok_accounts WHERE id=?",
+            (row["tiktok_account_id"],),
+        )
+        if row.get("tiktok_account_id") else None
+    )
     return {
         **row,
         "platforms": json.loads(row["platforms"] or "[]"),
         "schedules": json.loads(row["schedules"] or "{}"),
         "youtube_account": account,
+        "tiktok_account": tiktok_account,
         "is_default": row["id"] == db.DEFAULT_NICHE_ID,
     }
 
@@ -600,6 +610,60 @@ def retry_youtube_post(post_id: str):
         raise HTTPException(400, str(exc)) from exc
 
 
+class TikTokOAuthClientIn(BaseModel):
+    client_key: str = ""
+    client_secret: str = ""
+
+
+@app.get("/tiktok/oauth-client")
+def get_tiktok_oauth_client():
+    return tiktok.oauth_client_status()
+
+
+@app.put("/tiktok/oauth-client")
+def put_tiktok_oauth_client(body: TikTokOAuthClientIn):
+    if config.WEB:
+        raise HTTPException(403, "Upload TikTok hanya tersedia di aplikasi desktop lokal.")
+    try:
+        return tiktok.save_oauth_client(body.client_key, body.client_secret)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/niches/{niche_id}/tiktok/connect")
+def start_tiktok_connect(niche_id: str):
+    try:
+        return tiktok.start_connect(niche_id)
+    except tiktok.OAuthError as exc:
+        raise HTTPException(403 if config.WEB else 400, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/tiktok/oauth/flows/{flow_id}")
+def get_tiktok_oauth_flow(flow_id: str):
+    try:
+        return tiktok.flow_status(flow_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/niches/{niche_id}/tiktok")
+def disconnect_tiktok_niche(niche_id: str):
+    try:
+        return tiktok.disconnect_niche(niche_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/scheduled-posts/{post_id}/tiktok/retry")
+def retry_tiktok_post(post_id: str):
+    try:
+        return tiktok.retry_post(post_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/niches")
 def create_niche(body: NicheIn):
     name, platforms, schedules = _clean_niche(body)
@@ -639,13 +703,17 @@ def update_niche(niche_id: str, body: NicheIn):
 def delete_niche(niche_id: str):
     if niche_id == db.DEFAULT_NICHE_ID:
         raise HTTPException(400, "Niche bawaan Umum tidak dapat dihapus")
-    niche = db.one("SELECT id, youtube_account_id FROM niches WHERE id=?", (niche_id,))
+    niche = db.one(
+        "SELECT id, youtube_account_id, tiktok_account_id FROM niches WHERE id=?",
+        (niche_id,),
+    )
     if not niche:
         raise HTTPException(404, "Niche tidak ditemukan")
     if db.one("SELECT id FROM sessions WHERE niche_id=? LIMIT 1", (niche_id,)):
         raise HTTPException(409, "Niche masih dipakai oleh video dan tidak dapat dihapus")
     db.exec_("DELETE FROM niches WHERE id=?", (niche_id,))
     youtube.cleanup_account_if_unused(niche["youtube_account_id"])
+    tiktok.cleanup_account_if_unused(niche["tiktok_account_id"])
     return {"ok": True}
 
 
@@ -779,7 +847,8 @@ def kanban(limit: int = 300):
     limit = max(1, min(500, limit))
     rows = db.all_(
         "SELECT c.*, s.title AS session_title, s.source_url, s.stage AS session_stage, "
-        "n.name AS niche_name, n.youtube_account_id FROM clips c JOIN sessions s ON s.id=c.session_id "
+        "n.name AS niche_name, n.youtube_account_id, n.tiktok_account_id "
+        "FROM clips c JOIN sessions s ON s.id=c.session_id "
         "JOIN niches n ON n.id=c.niche_id "
         "ORDER BY c.updated_at DESC LIMIT ?", (limit,),
     )
@@ -788,7 +857,8 @@ def kanban(limit: int = 300):
         placeholders = ",".join("?" for _ in ids)
         posts = db.all_(
             f"SELECT clip_id, id, platform, scheduled_at, status, published_at, youtube_status, "
-            f"youtube_video_id, youtube_error FROM scheduled_posts "
+            f"youtube_video_id, youtube_error, tiktok_status, tiktok_publish_id, "
+            f"tiktok_uploaded_bytes, tiktok_error FROM scheduled_posts "
             f"WHERE clip_id IN ({placeholders}) ORDER BY scheduled_at", ids,
         )
         by_clip = {clip_id: [] for clip_id in ids}
@@ -874,13 +944,16 @@ def render_all(sid: str):
         raise HTTPException(404, "sesi tidak ada")
     uploaded = db.one(
         "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
-        "WHERE c.session_id=? AND p.platform='youtube' "
-        "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL "
-        "OR p.youtube_video_id IS NOT NULL) LIMIT 1",
+        "WHERE c.session_id=? AND ("
+        "(p.platform='youtube' AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL "
+        "OR p.youtube_video_id IS NOT NULL)) OR "
+        "(p.platform='tiktok' AND (p.tiktok_status IN ('uploading','processing','inbox') "
+        "OR p.tiktok_upload_url IS NOT NULL OR "
+        "(p.tiktok_publish_id IS NOT NULL AND p.tiktok_status NOT IN ('published','failed'))))) LIMIT 1",
         (sid,),
     )
     if uploaded:
-        raise HTTPException(409, "Render ulang tidak mengubah video YouTube yang sudah diunggah.")
+        raise HTTPException(409, "Render ulang tidak mengubah video yang sudah diunggah ke YouTube atau TikTok.")
     try:
         pipeline.render_again(sid)
     except pipeline.SessionBusy as exc:
@@ -897,16 +970,19 @@ def delete_session(sid: str):
     try:
         active_youtube = conn.execute(
             "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
-            "WHERE c.session_id=? AND p.platform='youtube' AND p.status='scheduled' "
-            "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL OR "
-            "(p.youtube_video_id IS NOT NULL AND p.youtube_status!='published')) LIMIT 1",
+            "WHERE c.session_id=? AND p.status='scheduled' AND ("
+            "(p.platform='youtube' AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL OR "
+            "(p.youtube_video_id IS NOT NULL AND p.youtube_status!='published'))) OR "
+            "(p.platform='tiktok' AND (p.tiktok_status IN ('uploading','processing','inbox') "
+            "OR p.tiktok_upload_url IS NOT NULL OR "
+            "(p.tiktok_publish_id IS NOT NULL AND p.tiktok_status NOT IN ('published','failed'))))) LIMIT 1",
             (sid,),
         ).fetchone()
         if active_youtube:
             raise HTTPException(
                 409,
-                "Sesi memiliki video YouTube yang sedang diunggah atau menunggu tayang. "
-                "Batalkan jadwal di YouTube Studio sebelum menghapus sesi.",
+                "Sesi memiliki video YouTube yang menunggu tayang atau video TikTok yang menunggu diselesaikan. "
+                "Selesaikan atau batalkan proses platform sebelum menghapus sesi.",
             )
         conn.commit()
     except Exception:
@@ -917,13 +993,16 @@ def delete_session(sid: str):
     try:
         active_youtube = conn.execute(
             "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
-            "WHERE c.session_id=? AND p.platform='youtube' AND p.status='scheduled' "
-            "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL OR "
-            "(p.youtube_video_id IS NOT NULL AND p.youtube_status!='published')) LIMIT 1",
+            "WHERE c.session_id=? AND p.status='scheduled' AND ("
+            "(p.platform='youtube' AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL OR "
+            "(p.youtube_video_id IS NOT NULL AND p.youtube_status!='published'))) OR "
+            "(p.platform='tiktok' AND (p.tiktok_status IN ('uploading','processing','inbox') "
+            "OR p.tiktok_upload_url IS NOT NULL OR "
+            "(p.tiktok_publish_id IS NOT NULL AND p.tiktok_status NOT IN ('published','failed'))))) LIMIT 1",
             (sid,),
         ).fetchone()
         if active_youtube:
-            raise HTTPException(409, "Upload YouTube dimulai saat penghapusan. Coba lagi setelah selesai.")
+            raise HTTPException(409, "Upload platform dimulai saat penghapusan. Coba lagi setelah selesai.")
         conn.execute("DELETE FROM sessions WHERE id=?", (sid,))
         conn.commit()
     except Exception:
@@ -1064,6 +1143,11 @@ def update_publishing(cid: str, body: PublishingPatch):
         "WHERE clip_id=? AND platform='youtube'",
         (cid,),
     )
+    tiktok_post = db.one(
+        "SELECT tiktok_status, tiktok_publish_id FROM scheduled_posts "
+        "WHERE clip_id=? AND platform='tiktok'",
+        (cid,),
+    )
     already_posted = json.loads(clip["posted_platforms"] or "[]")
     if youtube_post and youtube_post["youtube_video_id"]:
         if youtube_post["youtube_status"] == "published" and "youtube" not in platforms:
@@ -1077,6 +1161,16 @@ def update_publishing(cid: str, body: PublishingPatch):
         and "youtube" not in already_posted
     ):
         raise HTTPException(409, "Video YouTube ini sudah masuk antrean autopost; jangan tandai manual.")
+    if tiktok_post and tiktok_post["tiktok_status"] == "published" \
+            and tiktok_post["tiktok_publish_id"] and "tiktok" not in platforms:
+        raise HTTPException(409, "Posting TikTok ini sudah diselesaikan dan statusnya tidak bisa dibatalkan.")
+    if (
+        tiktok_post
+        and tiktok_post["tiktok_status"] in ("uploading", "processing")
+        and "tiktok" in platforms
+        and "tiktok" not in already_posted
+    ):
+        raise HTTPException(409, "Video TikTok sedang diunggah; tunggu hingga masuk ke Inbox TikTok.")
     db.update("clips", cid, {
         "publish_status": body.status,
         "posted_platforms": json.dumps(platforms),
@@ -1093,6 +1187,13 @@ def update_publishing(cid: str, body: PublishingPatch):
                     "youtube_session_url": None,
                     "youtube_uploaded_bytes": 0,
                 })
+            if post["platform"] == "tiktok":
+                fields.update({
+                    "tiktok_status": "published",
+                    "tiktok_upload_url": None,
+                    "tiktok_next_attempt_at": None,
+                    "tiktok_error": None,
+                })
             db.update("scheduled_posts", post["id"], fields)
         elif post["status"] == "published":
             if post["platform"] == "youtube" and post["youtube_video_id"]:
@@ -1105,6 +1206,16 @@ def update_publishing(cid: str, body: PublishingPatch):
                     "youtube_uploaded_bytes": 0,
                     "youtube_error": None,
                     "youtube_next_attempt_at": None,
+                })
+            if post["platform"] == "tiktok":
+                if post["tiktok_publish_id"]:
+                    continue
+                fields.update({
+                    "tiktok_status": "pending",
+                    "tiktok_upload_url": None,
+                    "tiktok_uploaded_bytes": 0,
+                    "tiktok_error": None,
+                    "tiktok_next_attempt_at": None,
                 })
             db.update("scheduled_posts", post["id"], fields)
     return db.one("SELECT publish_status, posted_platforms FROM clips WHERE id=?", (cid,))
@@ -1150,8 +1261,12 @@ def update_clip_niche(cid: str, body: ClipNichePatch):
         active_youtube = conn.execute(
             "SELECT id FROM scheduled_posts WHERE clip_id=? AND platform='youtube' "
             "AND status='scheduled' AND (youtube_status='uploading' OR youtube_session_url IS NOT NULL OR "
-            "(youtube_video_id IS NOT NULL AND youtube_status!='published')) LIMIT 1",
-            (cid,),
+            "(youtube_video_id IS NOT NULL AND youtube_status!='published')) "
+            "UNION ALL SELECT id FROM scheduled_posts WHERE clip_id=? AND platform='tiktok' "
+            "AND status='scheduled' AND (tiktok_status IN ('uploading','processing','inbox') "
+            "OR tiktok_upload_url IS NOT NULL "
+            "OR (tiktok_publish_id IS NOT NULL AND tiktok_status NOT IN ('published','failed'))) LIMIT 1",
+            (cid, cid),
         ).fetchone()
         if posted or active_youtube or json.loads(current["posted_platforms"] or "[]"):
             raise HTTPException(
@@ -1450,13 +1565,16 @@ def render_clip(cid: str):
     if not c:
         raise HTTPException(404, "klip tidak ada")
     uploaded = db.one(
-        "SELECT id FROM scheduled_posts WHERE clip_id=? AND platform='youtube' "
-        "AND (youtube_status='uploading' OR youtube_session_url IS NOT NULL "
-        "OR youtube_video_id IS NOT NULL) LIMIT 1",
+        "SELECT id FROM scheduled_posts WHERE clip_id=? AND ("
+        "(platform='youtube' AND (youtube_status='uploading' OR youtube_session_url IS NOT NULL "
+        "OR youtube_video_id IS NOT NULL)) OR "
+        "(platform='tiktok' AND (tiktok_status IN ('uploading','processing','inbox') "
+        "OR tiktok_upload_url IS NOT NULL OR "
+        "(tiktok_publish_id IS NOT NULL AND tiktok_status NOT IN ('published','failed'))))) LIMIT 1",
         (cid,),
     )
     if uploaded:
-        raise HTTPException(409, "Render ulang tidak mengubah video YouTube yang sudah diunggah.")
+        raise HTTPException(409, "Render ulang tidak mengubah video yang sudah diunggah ke YouTube atau TikTok.")
     try:
         pipeline.render_again(c["session_id"], [cid])
     except pipeline.SessionBusy as exc:

@@ -15,6 +15,9 @@ let backendInfo = null;
 let lastLog = [];
 let mainWin = null;
 let activePatchDir = null;
+let shuttingDown = false;
+let backendRestartAttempts = 0;
+const MAX_BACKEND_RESTARTS = 3;
 
 function verTuple(v) {
   const nums = String(v || '').replace(/^[vV]/, '').match(/\d+/g);
@@ -113,15 +116,15 @@ function log(line) {
   if (lastLog.length > 200) lastLog = lastLog.slice(-200);
 }
 
-async function startBackend(patch = null) {
+async function startBackend(patch = null, previousInfo = null) {
   const eng = engineDir();
   const py = pythonBin();
   const server = patch ? patch.server : path.join(eng, 'backend', 'server.py');
   if (!fs.existsSync(py)) throw new Error(`Python tidak ditemukan: ${py}`);
   if (!fs.existsSync(server)) throw new Error(`Server backend tidak ditemukan: ${server}`);
 
-  const port = await freePort();
-  const token = crypto.randomBytes(24).toString('hex');
+  const port = previousInfo ? Number(new URL(previousInfo.url).port) : await freePort();
+  const token = previousInfo ? previousInfo.token : crypto.randomBytes(24).toString('hex');
   const dataDir = path.join(app.getPath('appData'), 'Klipku');
   const outDir = path.join(app.getPath('videos'), 'Klipku');
   fs.mkdirSync(dataDir, { recursive: true });
@@ -147,8 +150,11 @@ async function startBackend(patch = null) {
   proc.stderr.on('data', (d) => log(d.toString()));
   proc.on('exit', (code) => {
     log(`[backend keluar, kode ${code}]\n`);
+    const wasCurrent = backend === proc;
+    if (wasCurrent) backend = null;
+
     // Rollback otomatis bila backend dari patch langsung crash dalam 5 detik pertama.
-    if (patch && backend === proc && code && Date.now() - startedAt < 5000) {
+    if (wasCurrent && patch && code && Date.now() - startedAt < 5000) {
       log(`[rollback] patch v${patch.version} gagal dijalankan, kembali ke versi bawaan v${SHELL_VERSION}\n`);
       clearPatchPointer();
       startBackend(null)
@@ -158,14 +164,41 @@ async function startBackend(patch = null) {
           }
         })
         .catch((err) => log(`[rollback gagal] ${err.message}\n`));
+      return;
     }
+
+    if (!wasCurrent || shuttingDown) return;
+    if (backendRestartAttempts >= MAX_BACKEND_RESTARTS) {
+      log('[backend] restart otomatis dihentikan setelah beberapa kali gagal.\n');
+      return;
+    }
+
+    const info = backendInfo;
+    const attempt = ++backendRestartAttempts;
+    const delay = Math.min(1000 * (2 ** (attempt - 1)), 5000);
+    log(`[backend] mencoba restart ${attempt}/${MAX_BACKEND_RESTARTS} dalam ${delay / 1000} detik.\n`);
+    setTimeout(() => {
+      if (shuttingDown || backend) return;
+      startBackend(patch, info)
+        .then(() => {
+          log('[backend] berhasil dijalankan kembali; memuat ulang tampilan.\n');
+          if (mainWin && !mainWin.isDestroyed()) mainWin.reload();
+          const restarted = backend;
+          const resetTimer = setTimeout(() => {
+            if (backend === restarted) backendRestartAttempts = 0;
+          }, 10000);
+          resetTimer.unref?.();
+        })
+        .catch((err) => log(`[backend restart gagal] ${err.message}\n`));
+    }, delay);
   });
 
-  backendInfo = { url: `http://127.0.0.1:${port}`, token };
+  backendInfo = previousInfo || { url: `http://127.0.0.1:${port}`, token };
   return backendInfo;
 }
 
 function stopBackend() {
+  shuttingDown = true;
   if (backend && !backend.killed) {
     const p = backend;
     backend = null;

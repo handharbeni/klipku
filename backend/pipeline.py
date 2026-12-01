@@ -214,13 +214,17 @@ def render_again(session_id, clip_ids=None):
         try:
             active_youtube = conn.execute(
                 "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
-                "WHERE c.session_id=? AND p.platform='youtube' AND p.status='scheduled' "
-                "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL "
-                "OR (p.youtube_video_id IS NOT NULL AND p.youtube_status!='published')) LIMIT 1",
+                "WHERE c.session_id=? AND p.status='scheduled' AND ("
+                "(p.platform='youtube' AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL "
+                "OR (p.youtube_video_id IS NOT NULL AND p.youtube_status!='published'))) OR "
+                "(p.platform='tiktok' AND (p.tiktok_status IN ('uploading','processing','inbox') "
+                "OR p.tiktok_upload_url IS NOT NULL "
+                "OR (p.tiktok_publish_id IS NOT NULL "
+                "AND p.tiktok_status NOT IN ('published','failed'))))) LIMIT 1",
                 (session_id,),
             ).fetchone()
             if active_youtube:
-                raise SessionBusy("Tidak dapat render ulang selama upload YouTube aktif atau menunggu tayang.")
+                raise SessionBusy("Tidak dapat render ulang selama video menunggu di YouTube atau TikTok.")
             db.update("sessions", session_id, {"stage": "queued", "error": None}, transaction=conn)
             conn.commit()
         except Exception:
