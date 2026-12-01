@@ -626,6 +626,15 @@
           </div>
         </fieldset>
         <div class="niche-schedules" id="niche-schedules"></div>
+        <section class="niche-youtube-account hidden" id="niche-youtube-account">
+          <h3>Channel YouTube untuk niche ini</h3>
+          <p class="hint" id="niche-youtube-status">Belum ada channel tersambung.</p>
+          <div class="row wrap">
+            <button class="ghost sm" id="niche-youtube-connect" type="button">Hubungkan channel YouTube</button>
+            <button class="ghost sm hidden" id="niche-youtube-disconnect" type="button">Lepas channel</button>
+          </div>
+          <p class="hint">Pilih akun Google yang memiliki channel target. Versi ini memerlukan satu channel per akun Google agar video tidak salah terkirim.</p>
+        </section>
         <p class="hint">Setiap platform aktif perlu minimal satu slot agar klip otomatis masuk antrean jadwal.</p>
         <div class="row wrap">
           <button class="primary" type="submit">Simpan niche</button>
@@ -794,6 +803,32 @@
           <button class="ghost sm" id="ck-test" type="button">Tes cookies</button>
           <span class="hint" id="ck-test-st"></span>
         </div>
+      </div>
+      <div class="panel" id="youtube-oauth-panel">
+        <h2>Autopost YouTube</h2>
+        <p class="hint">Perlu OAuth Desktop dari Google Cloud dengan YouTube Data API v3 aktif. Client Secret disimpan di Keychain / Credential Manager; access token channel juga hanya disimpan lokal. Jangan gunakan API key biasa untuk upload.</p>
+        <ol class="hint">
+          <li>Buat project di Google Cloud Console dan aktifkan <b>YouTube Data API v3</b>.</li>
+          <li>Siapkan consent screen OAuth (tambahkan akun YouTube sebagai test user jika app masih Testing), lalu buat OAuth Client ID bertipe <b>Desktop app</b>.</li>
+          <li>Masukkan Client ID dan Client Secret di bawah, lalu simpan.</li>
+        </ol>
+        <button class="ghost sm" id="youtube-open-cloud" type="button">Buka Google Cloud Console</button>
+        <div class="grid2">
+          <div>
+            <label class="lbl" for="youtube-client-id">OAuth Client ID</label>
+            <input id="youtube-client-id" type="text" autocomplete="off" placeholder="...apps.googleusercontent.com">
+          </div>
+          <div>
+            <label class="lbl" for="youtube-client-secret">OAuth Client Secret</label>
+            <input id="youtube-client-secret" type="password" autocomplete="new-password" placeholder="Tidak tersimpan">
+          </div>
+        </div>
+        <div class="row mt wrap">
+          <button class="primary sm" id="youtube-client-save" type="button">Simpan OAuth</button>
+          <button class="ghost sm" id="youtube-client-clear" type="button">Hapus kredensial</button>
+          <span class="hint" id="youtube-client-status">Memeriksa konfigurasi…</span>
+        </div>
+        <p class="hint">Video akan diunggah sebagai private segera setelah render, lalu YouTube memublikasikannya pada jadwal. Autopost ini hanya berjalan di aplikasi desktop lokal.</p>
       </div>
       <div class="panel">
         <h2>Folder hasil</h2>

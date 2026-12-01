@@ -70,8 +70,8 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 - **Aman & Praktis** — Semua proses render berjalan lokal dengan FFmpeg. API key disimpan aman di **Keychain (macOS) / Credential Manager (Windows)**, bukan di file teks. Update `yt-dlp` dan auto-update Klipku bisa langsung dari dalam Pengaturan.
 - **Studio UI Baru + 3 Pilihan Tema (1 Klik)** — Layout 2-kolom tanpa scroll di *Buat klip*, *Editor Studio 4-Tab*, *Pengaturan 4-Tab*, serta pilihan tema **Obsidian Dark**, **Liquid Glass**, dan **Studio Light**.
 - **Satu Link, Multi-Link (Maks 10 Video), atau File Lokal** — Tempel 1 atau beberapa link YouTube/TikTok/Instagram (1 per baris) untuk otomatis mencari momen terbaik tiap video dan menggabungkannya jadi 1 klip kompilasi, atau drag-and-drop file lokal (`MP4`, `MOV`, `MKV`, `WEBM`, `AVI`).
-- **Kanban Publikasi + Caption AI Hemat Kuota** — Pantau klip dalam kolom Antrian, Dalam proses, Sukses render, Terjadwal, Siap post, dan Sudah post. Tandai platform publikasi (YouTube, TikTok, Instagram, Facebook, atau lainnya); setelah render, caption dan hashtag dibuat dalam satu permintaan AI per batch dari potongan transkrip singkat.
-- **Niche + Jadwal Posting** — Pilih niche sebelum membuat video, atur platform dan slot mingguan yang berbeda untuk tiap platform, lalu klip yang selesai dirender otomatis mendapat slot kosong berikutnya. Jadwal disimpan lokal dan menggunakan waktu perangkat; publikasi otomatis langsung belum aktif karena memerlukan integrasi akun/API resmi platform.
+- **Kanban Publikasi + Caption AI Hemat Kuota** — Pantau klip dalam kolom Antrian, Dalam proses, Sukses render, Terjadwal, Siap post, dan Sudah post. Setelah render, caption dan hashtag dibuat dalam satu permintaan AI per batch dari potongan transkrip singkat.
+- **Niche + Jadwal Posting** — Pilih niche sebelum membuat video dan atur platform serta slot mingguan berbeda per platform. YouTube dapat dihubungkan per niche; klip diunggah sebagai private setelah render, lalu YouTube memublikasikannya pada waktu jadwal. Platform lain masih berupa antrean lokal.
 - **AI + Heatmap Most Replayed YouTube** — Menggabungkan data grafik *Most Replayed* YouTube dengan analisis AI (**Gemini** window besar 18.000 kata, **Groq**, **OpenRouter** + muat daftar model otomatis dari API key) lengkap dengan skor **Hook · Flow · Value** dan judul hook gaya AIDA.
 - **Terjemahan Subtitle Otomatis (Buat Klip & Editor)** — Terjemahkan subtitle karaoke otomatis ke **Indonesia, Inggris, Melayu, Jepang, atau Korea** sambil tetap menjaga highlight per kata & bisa diedit manual.
 - **Fokus Momen AI, Mode Kompilasi, & Hook 5 Detik di Depan** — Arahkan AI mencari momen spesifik, jahit potongan jadi 1 klip kompilasi, atau taruh 5 detik klimaks di awal klip untuk menahan penonton.
@@ -79,6 +79,15 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 - **Mode Gaming: Auto Facecam & Crop Manual + Live Preview** — Deteksi kotak webcam otomatis *atau* pilih sendiri area **Facecam (atas)** dan **Gameplay (bawah)** dengan kotak geser/resize interaktif, plus 1 klik terapkan ke semua klip sesi.
 - **Transkrip Online Super Cepat atau 100% Offline** — Pakai **Groq Whisper** (gratis & kencang) atau jalankan **Faster-Whisper offline** langsung di CPU laptop tanpa internet dan tanpa API key.
 - **Cookies YouTube, Notifikasi Update + Changelog, & Hot-Patch (~222 KB)** — Atur `cookies.txt` atau baca dari browser langsung di Pengaturan bila YouTube meminta verifikasi login. Saat versi baru rilis, muncul pop-up **"Apa yang baru"** lengkap dengan 1 klik **Update cepat** (~222 KB) tanpa installer, terverifikasi SHA256.
+
+### Menyiapkan Autopost YouTube
+
+1. Di Google Cloud, buat project, aktifkan **YouTube Data API v3**, siapkan OAuth consent screen, lalu buat OAuth Client bertipe **Desktop app**. Saat aplikasi OAuth masih berstatus Testing, tambahkan akun YouTube sebagai test user.
+2. Buka **Pengaturan → YouTube & Folder**, masukkan Client ID dan Client Secret. Kredensial dan token disimpan di Keychain macOS / Credential Manager Windows.
+3. Buka **Niche**, aktifkan YouTube dan jadwalnya, simpan niche, lalu pilih **Hubungkan channel YouTube**. Otorisasi dilakukan di browser; satu niche ditautkan ke satu channel. Versi awal ini mensyaratkan satu channel per akun Google yang diotorisasi.
+4. Setelah render dan caption AI selesai, Klipku mengunggah video sebagai private dengan judul hook, caption/tagar, lalu meminta YouTube memublikasikannya pada slot yang ditentukan. Aplikasi harus berjalan untuk mengunggah file; setelah upload selesai, YouTube yang menangani waktu publikasinya.
+
+Autopost ini tersedia di aplikasi desktop lokal. Kuota YouTube Data API dan kebijakan OAuth Google tetap berlaku; OAuth consent screen dalam mode Testing dapat membuat refresh token kedaluwarsa setelah 7 hari. Lihat panduan resmi [OAuth Desktop Google](https://developers.google.com/identity/protocols/oauth2/native-app) dan [YouTube video upload API](https://developers.google.com/youtube/data/guides/uploading_a_video).
 
 <p align="center">
   <img src="docs/screenshots/gaming-crop.png" alt="Klipku v2.0 Studio Editor — Mode Crop Manual Format Gaming dengan Live Preview 9:16" width="94%" />

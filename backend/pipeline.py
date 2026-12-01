@@ -209,7 +209,23 @@ def render_again(session_id, clip_ids=None):
     with _jobs_lock:
         if session_id in _jobs:
             raise SessionBusy("Sesi ini masih dalam proses, tunggu hingga selesai.")
-        db.update("sessions", session_id, {"stage": "queued", "error": None})
+        conn = db.conn()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            active_youtube = conn.execute(
+                "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
+                "WHERE c.session_id=? AND p.platform='youtube' AND p.status='scheduled' "
+                "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL "
+                "OR (p.youtube_video_id IS NOT NULL AND p.youtube_status!='published')) LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if active_youtube:
+                raise SessionBusy("Tidak dapat render ulang selama upload YouTube aktif atau menunggu tayang.")
+            db.update("sessions", session_id, {"stage": "queued", "error": None}, transaction=conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         _jobs[session_id] = Job()
         _q.put(("render", session_id, {"clip_ids": clip_ids}))
 

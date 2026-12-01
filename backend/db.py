@@ -50,12 +50,24 @@ def init():
 def _migrate(c):
     """Tambah kolom baru ke DB versi lama (ALTER TABLE ADD COLUMN aman dijalankan ulang)."""
     c.execute(
+        "CREATE TABLE IF NOT EXISTS youtube_accounts ("
+        "id TEXT PRIMARY KEY, channel_id TEXT NOT NULL UNIQUE, channel_title TEXT NOT NULL, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
+    c.execute(
         "CREATE TABLE IF NOT EXISTS niches ("
         "id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, "
         "platforms TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(platforms)), "
         "schedules TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(schedules)), "
+        "youtube_account_id TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL, "
         "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
     )
+    niche_cols = {r[1] for r in c.execute("PRAGMA table_info(niches)")}
+    if "youtube_account_id" not in niche_cols:
+        c.execute(
+            "ALTER TABLE niches ADD COLUMN youtube_account_id TEXT "
+            "REFERENCES youtube_accounts(id) ON DELETE SET NULL"
+        )
     scols = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
     if "niche_id" not in scols:
         c.execute("ALTER TABLE sessions ADD COLUMN niche_id TEXT REFERENCES niches(id) ON DELETE RESTRICT")
@@ -99,11 +111,36 @@ def _migrate(c):
         "niche_id TEXT NOT NULL REFERENCES niches(id) ON DELETE RESTRICT, platform TEXT NOT NULL, "
         "scheduled_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled' "
         "CHECK (status IN ('scheduled','published','cancelled')), published_at TEXT, "
+        "youtube_status TEXT NOT NULL DEFAULT 'pending' "
+        "CHECK (youtube_status IN ('pending','uploading','uploaded','published','failed','needs_account','needs_auth')), "
+        "youtube_video_id TEXT, youtube_session_url TEXT, "
+        "youtube_uploaded_bytes INTEGER NOT NULL DEFAULT 0, youtube_attempts INTEGER NOT NULL DEFAULT 0, "
+        "youtube_next_attempt_at TEXT, youtube_error TEXT, youtube_uploaded_at TEXT, "
         "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (clip_id, platform))"
     )
+    post_cols = {r[1] for r in c.execute("PRAGMA table_info(scheduled_posts)")}
+    post_migrations = {
+        "youtube_status": "TEXT NOT NULL DEFAULT 'pending' "
+            "CHECK (youtube_status IN ('pending','uploading','uploaded','published','failed','needs_account','needs_auth'))",
+        "youtube_video_id": "TEXT",
+        "youtube_session_url": "TEXT",
+        "youtube_uploaded_bytes": "INTEGER NOT NULL DEFAULT 0",
+        "youtube_attempts": "INTEGER NOT NULL DEFAULT 0",
+        "youtube_next_attempt_at": "TEXT",
+        "youtube_error": "TEXT",
+        "youtube_uploaded_at": "TEXT",
+    }
+    for column, definition in post_migrations.items():
+        if column not in post_cols:
+            c.execute(f"ALTER TABLE scheduled_posts ADD COLUMN {column} {definition}")
     c.execute("CREATE INDEX IF NOT EXISTS scheduled_posts_clip_idx ON scheduled_posts (clip_id, scheduled_at)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS scheduled_posts_slot_idx "
               "ON scheduled_posts (platform, scheduled_at) WHERE status='scheduled'")
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS scheduled_posts_youtube_work_idx "
+        "ON scheduled_posts (youtube_status, youtube_next_attempt_at, scheduled_at) "
+        "WHERE platform='youtube'"
+    )
     ts = now()
     c.execute(
         "INSERT OR IGNORE INTO niches(id, name, platforms, schedules, created_at, updated_at) "

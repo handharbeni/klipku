@@ -37,6 +37,7 @@ import db  # noqa: E402
 import keys  # noqa: E402
 import pipeline  # noqa: E402
 import styles  # noqa: E402
+import youtube  # noqa: E402
 from variants import Format, Resolution, router as export_router  # noqa: E402
 from config import COOKIES_FILE, DENO, FFMPEG, GITHUB_REPO, PROVIDERS, SHELL_VERSION, TOKEN, YUNET  # noqa: E402
 from server_util import first_line, run  # noqa: E402
@@ -85,6 +86,7 @@ def startup():
     db.init()
     styles.seed()
     pipeline.start_worker()
+    youtube.start_worker()
 
 
 # ---------- sistem ----------
@@ -523,10 +525,18 @@ def _clean_niche(body: NicheIn):
 
 
 def _niche_response(row):
+    account = (
+        db.one(
+            "SELECT id, channel_id, channel_title FROM youtube_accounts WHERE id=?",
+            (row["youtube_account_id"],),
+        )
+        if row.get("youtube_account_id") else None
+    )
     return {
         **row,
         "platforms": json.loads(row["platforms"] or "[]"),
         "schedules": json.loads(row["schedules"] or "{}"),
+        "youtube_account": account,
         "is_default": row["id"] == db.DEFAULT_NICHE_ID,
     }
 
@@ -534,6 +544,60 @@ def _niche_response(row):
 @app.get("/niches")
 def list_niches():
     return {"niches": [_niche_response(row) for row in db.all_("SELECT * FROM niches ORDER BY name COLLATE NOCASE")]}
+
+
+class YouTubeOAuthClientIn(BaseModel):
+    client_id: str = ""
+    client_secret: str = ""
+
+
+@app.get("/youtube/oauth-client")
+def get_youtube_oauth_client():
+    return youtube.oauth_client_status()
+
+
+@app.put("/youtube/oauth-client")
+def put_youtube_oauth_client(body: YouTubeOAuthClientIn):
+    if config.WEB:
+        raise HTTPException(403, "Autopost YouTube hanya tersedia di aplikasi desktop lokal.")
+    try:
+        return youtube.save_oauth_client(body.client_id, body.client_secret)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/niches/{niche_id}/youtube/connect")
+def start_youtube_connect(niche_id: str):
+    try:
+        return youtube.start_connect(niche_id)
+    except youtube.OAuthError as exc:
+        raise HTTPException(403 if config.WEB else 400, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/youtube/oauth/flows/{flow_id}")
+def get_youtube_oauth_flow(flow_id: str):
+    try:
+        return youtube.flow_status(flow_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/niches/{niche_id}/youtube")
+def disconnect_youtube_niche(niche_id: str):
+    try:
+        return youtube.disconnect_niche(niche_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/scheduled-posts/{post_id}/youtube/retry")
+def retry_youtube_post(post_id: str):
+    try:
+        return youtube.retry_post(post_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/niches")
@@ -575,11 +639,13 @@ def update_niche(niche_id: str, body: NicheIn):
 def delete_niche(niche_id: str):
     if niche_id == db.DEFAULT_NICHE_ID:
         raise HTTPException(400, "Niche bawaan Umum tidak dapat dihapus")
-    if not db.one("SELECT id FROM niches WHERE id=?", (niche_id,)):
+    niche = db.one("SELECT id, youtube_account_id FROM niches WHERE id=?", (niche_id,))
+    if not niche:
         raise HTTPException(404, "Niche tidak ditemukan")
     if db.one("SELECT id FROM sessions WHERE niche_id=? LIMIT 1", (niche_id,)):
         raise HTTPException(409, "Niche masih dipakai oleh video dan tidak dapat dihapus")
     db.exec_("DELETE FROM niches WHERE id=?", (niche_id,))
+    youtube.cleanup_account_if_unused(niche["youtube_account_id"])
     return {"ok": True}
 
 
@@ -713,7 +779,7 @@ def kanban(limit: int = 300):
     limit = max(1, min(500, limit))
     rows = db.all_(
         "SELECT c.*, s.title AS session_title, s.source_url, s.stage AS session_stage, "
-        "n.name AS niche_name FROM clips c JOIN sessions s ON s.id=c.session_id "
+        "n.name AS niche_name, n.youtube_account_id FROM clips c JOIN sessions s ON s.id=c.session_id "
         "JOIN niches n ON n.id=c.niche_id "
         "ORDER BY c.updated_at DESC LIMIT ?", (limit,),
     )
@@ -721,7 +787,8 @@ def kanban(limit: int = 300):
         ids = [row["id"] for row in rows]
         placeholders = ",".join("?" for _ in ids)
         posts = db.all_(
-            f"SELECT clip_id, platform, scheduled_at, status, published_at FROM scheduled_posts "
+            f"SELECT clip_id, id, platform, scheduled_at, status, published_at, youtube_status, "
+            f"youtube_video_id, youtube_error FROM scheduled_posts "
             f"WHERE clip_id IN ({placeholders}) ORDER BY scheduled_at", ids,
         )
         by_clip = {clip_id: [] for clip_id in ids}
@@ -805,6 +872,15 @@ def active_session():
 def render_all(sid: str):
     if not db.one("SELECT id FROM sessions WHERE id=?", (sid,)):
         raise HTTPException(404, "sesi tidak ada")
+    uploaded = db.one(
+        "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
+        "WHERE c.session_id=? AND p.platform='youtube' "
+        "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL "
+        "OR p.youtube_video_id IS NOT NULL) LIMIT 1",
+        (sid,),
+    )
+    if uploaded:
+        raise HTTPException(409, "Render ulang tidak mengubah video YouTube yang sudah diunggah.")
     try:
         pipeline.render_again(sid)
     except pipeline.SessionBusy as exc:
@@ -816,9 +892,44 @@ def render_all(sid: str):
 def delete_session(sid: str):
     if config.WEB:
         row = db.one("SELECT source_path FROM sessions WHERE id=?", (sid,))
+    conn = db.conn()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        active_youtube = conn.execute(
+            "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
+            "WHERE c.session_id=? AND p.platform='youtube' AND p.status='scheduled' "
+            "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL OR "
+            "(p.youtube_video_id IS NOT NULL AND p.youtube_status!='published')) LIMIT 1",
+            (sid,),
+        ).fetchone()
+        if active_youtube:
+            raise HTTPException(
+                409,
+                "Sesi memiliki video YouTube yang sedang diunggah atau menunggu tayang. "
+                "Batalkan jadwal di YouTube Studio sebelum menghapus sesi.",
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     pipeline.cancel(sid)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        active_youtube = conn.execute(
+            "SELECT p.id FROM scheduled_posts p JOIN clips c ON c.id=p.clip_id "
+            "WHERE c.session_id=? AND p.platform='youtube' AND p.status='scheduled' "
+            "AND (p.youtube_status='uploading' OR p.youtube_session_url IS NOT NULL OR "
+            "(p.youtube_video_id IS NOT NULL AND p.youtube_status!='published')) LIMIT 1",
+            (sid,),
+        ).fetchone()
+        if active_youtube:
+            raise HTTPException(409, "Upload YouTube dimulai saat penghapusan. Coba lagi setelah selesai.")
+        conn.execute("DELETE FROM sessions WHERE id=?", (sid,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     pipeline.cleanup_work(sid)
-    db.exec_("DELETE FROM sessions WHERE id=?", (sid,))
     if config.WEB and row and row["source_path"]:
         import shutil
 
@@ -936,7 +1047,7 @@ SOCIAL_PLATFORMS = {"youtube", "tiktok", "instagram", "facebook", "other"}
 
 @app.patch("/clips/{cid}/publishing")
 def update_publishing(cid: str, body: PublishingPatch):
-    clip = db.one("SELECT id, status FROM clips WHERE id=?", (cid,))
+    clip = db.one("SELECT id, status, posted_platforms FROM clips WHERE id=?", (cid,))
     if not clip:
         raise HTTPException(404, "klip tidak ada")
     if body.status in ("ready", "posted") and clip["status"] != "done":
@@ -948,18 +1059,54 @@ def update_publishing(cid: str, body: PublishingPatch):
         raise HTTPException(400, "Pilih minimal satu platform yang sudah diposting")
     if body.status != "posted":
         platforms = []
+    youtube_post = db.one(
+        "SELECT youtube_status, youtube_video_id FROM scheduled_posts "
+        "WHERE clip_id=? AND platform='youtube'",
+        (cid,),
+    )
+    already_posted = json.loads(clip["posted_platforms"] or "[]")
+    if youtube_post and youtube_post["youtube_video_id"]:
+        if youtube_post["youtube_status"] == "published" and "youtube" not in platforms:
+            raise HTTPException(409, "Video YouTube ini sudah dipublikasikan dan statusnya tidak bisa dibatalkan.")
+        if youtube_post["youtube_status"] == "uploaded" and "youtube" in platforms:
+            raise HTTPException(409, "YouTube sedang menjadwalkan publikasi otomatis untuk video ini.")
+    if (
+        youtube_post
+        and youtube_post["youtube_status"] in ("pending", "uploading")
+        and "youtube" in platforms
+        and "youtube" not in already_posted
+    ):
+        raise HTTPException(409, "Video YouTube ini sudah masuk antrean autopost; jangan tandai manual.")
     db.update("clips", cid, {
         "publish_status": body.status,
         "posted_platforms": json.dumps(platforms),
     })
     for post in db.all_("SELECT * FROM scheduled_posts WHERE clip_id=?", (cid,)):
         if post["platform"] in platforms:
-            db.update("scheduled_posts", post["id"], {
+            fields = {
                 "status": "published",
                 "published_at": post["published_at"] or db.now(),
-            })
+            }
+            if post["platform"] == "youtube" and not post["youtube_video_id"]:
+                fields.update({
+                    "youtube_status": "published",
+                    "youtube_session_url": None,
+                    "youtube_uploaded_bytes": 0,
+                })
+            db.update("scheduled_posts", post["id"], fields)
         elif post["status"] == "published":
-            db.update("scheduled_posts", post["id"], {"status": "scheduled", "published_at": None})
+            if post["platform"] == "youtube" and post["youtube_video_id"]:
+                continue
+            fields = {"status": "scheduled", "published_at": None}
+            if post["platform"] == "youtube":
+                fields.update({
+                    "youtube_status": "pending",
+                    "youtube_session_url": None,
+                    "youtube_uploaded_bytes": 0,
+                    "youtube_error": None,
+                    "youtube_next_attempt_at": None,
+                })
+            db.update("scheduled_posts", post["id"], fields)
     return db.one("SELECT publish_status, posted_platforms FROM clips WHERE id=?", (cid,))
 
 
@@ -981,14 +1128,42 @@ def update_clip_niche(cid: str, body: ClipNichePatch):
             "SELECT platform, scheduled_at, status FROM scheduled_posts WHERE clip_id=? ORDER BY scheduled_at",
             (cid,),
         )}
-    has_published = db.one(
-        "SELECT id FROM scheduled_posts WHERE clip_id=? AND status='published' LIMIT 1", (cid,),
-    )
-    if has_published or json.loads(clip["posted_platforms"] or "[]"):
-        raise HTTPException(409, "Niche tidak dapat diganti setelah klip ditandai sudah diposting")
-    with db.conn() as conn:
+    conn = db.conn()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        current = conn.execute(
+            "SELECT niche_id, status, posted_platforms FROM clips WHERE id=?",
+            (cid,),
+        ).fetchone()
+        if not current:
+            raise HTTPException(404, "klip tidak ada")
+        if current["niche_id"] == body.niche_id:
+            conn.commit()
+            return {"niche_id": body.niche_id, "scheduled_posts": db.all_(
+                "SELECT platform, scheduled_at, status FROM scheduled_posts WHERE clip_id=? ORDER BY scheduled_at",
+                (cid,),
+            )}
+        posted = conn.execute(
+            "SELECT id FROM scheduled_posts WHERE clip_id=? AND status='published' LIMIT 1",
+            (cid,),
+        ).fetchone()
+        active_youtube = conn.execute(
+            "SELECT id FROM scheduled_posts WHERE clip_id=? AND platform='youtube' "
+            "AND status='scheduled' AND (youtube_status='uploading' OR youtube_session_url IS NOT NULL OR "
+            "(youtube_video_id IS NOT NULL AND youtube_status!='published')) LIMIT 1",
+            (cid,),
+        ).fetchone()
+        if posted or active_youtube or json.loads(current["posted_platforms"] or "[]"):
+            raise HTTPException(
+                409,
+                "Niche tidak dapat diganti setelah video diposting atau upload YouTube dimulai.",
+            )
         conn.execute("DELETE FROM scheduled_posts WHERE clip_id=? AND status='scheduled'", (cid,))
         db.update("clips", cid, {"niche_id": body.niche_id}, transaction=conn)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     if clip["status"] == "done":
         import scheduling
         result = scheduling.schedule_clip(cid)
@@ -1274,6 +1449,14 @@ def render_clip(cid: str):
     c = db.one("SELECT session_id FROM clips WHERE id=?", (cid,))
     if not c:
         raise HTTPException(404, "klip tidak ada")
+    uploaded = db.one(
+        "SELECT id FROM scheduled_posts WHERE clip_id=? AND platform='youtube' "
+        "AND (youtube_status='uploading' OR youtube_session_url IS NOT NULL "
+        "OR youtube_video_id IS NOT NULL) LIMIT 1",
+        (cid,),
+    )
+    if uploaded:
+        raise HTTPException(409, "Render ulang tidak mengubah video YouTube yang sudah diunggah.")
     try:
         pipeline.render_again(c["session_id"], [cid])
     except pipeline.SessionBusy as exc:

@@ -714,14 +714,35 @@ function kanbanCard(clip) {
   const hashtags = clip.social_hashtags
     ? el('p', { class: 'kanban-hashtags' }, clip.social_hashtags) : null;
   const schedules = clip.scheduled_posts || [];
+  const youtubePost = schedules.find((post) => post.platform === 'youtube');
+  const youtubeManaged = Boolean(clip.youtube_account_id && youtubePost
+    && (['pending', 'uploading', 'uploaded'].includes(youtubePost.youtube_status)
+      || (youtubePost.youtube_status === 'published' && youtubePost.youtube_video_id)));
   const schedulePanel = schedules.length
     ? el('div', { class: 'kanban-schedules' },
       el('b', {}, 'Jadwal (waktu lokal)'),
-      schedules.map((post) => el('span', { class: 'kanban-schedule-row' },
-        `${platformLabel(post.platform)} · ${new Date(post.scheduled_at).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-          + (post.status === 'published' ? ' · sudah post' : ''),
-      )),
-      el('small', { class: 'hint' }, 'Jadwal disiapkan; unggah otomatis belum aktif.'),
+      schedules.map((post) => {
+        const timeLabel = new Date(post.scheduled_at).toLocaleString('id-ID', {
+          weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+        });
+        const youtubeState = post.platform === 'youtube' ? ({
+          pending: clip.social_generated_at ? ' · menunggu upload' : ' · menunggu caption AI',
+          uploaded: ' · private di YouTube, menunggu tayang',
+          published: ' · sudah tayang di YouTube',
+          failed: ` · upload gagal: ${post.youtube_error || 'coba ulang'}`,
+          needs_account: ' · hubungkan channel pada niche',
+          needs_auth: ' · hubungkan ulang channel YouTube',
+          uploading: ' · sedang upload',
+        }[post.youtube_status] || '') : '';
+        return el('span', { class: 'kanban-schedule-row' },
+          `${platformLabel(post.platform)} · ${timeLabel}`
+            + (post.status === 'published' && post.youtube_status !== 'published' ? ' · sudah post' : '')
+            + youtubeState,
+        );
+      }),
+      el('small', { class: 'hint' }, schedules.some((post) => post.platform === 'youtube')
+        ? 'YouTube diunggah sebagai private lalu dipublikasikan pada jadwal; platform lain masih berupa antrean lokal.'
+        : 'Jadwal platform selain YouTube masih berupa antrean lokal.'),
     ) : null;
   const card = el('article', { class: 'kanban-card' },
     image,
@@ -752,11 +773,18 @@ function kanbanCard(clip) {
     clip.status === 'done' ? el('div', { class: 'kanban-platforms' },
       el('span', { class: 'hint' }, 'Sudah diposting di:'),
       SOCIAL_PLATFORMS.map(([key, label]) => el('label', { class: 'platform-check' },
-        el('input', { type: 'checkbox', checked: platforms.includes(key),
+        el('input', {
+          type: 'checkbox', checked: platforms.includes(key),
+          disabled: key === 'youtube' && youtubeManaged,
           onchange: (event) => updatePublishedPlatforms(clip, key, event.target.checked) }),
         label,
       )),
     ) : null,
+    schedules.filter((post) => post.platform === 'youtube'
+      && post.youtube_status === 'failed' && !post.youtube_video_id)
+      .map((post) => el('button', {
+        class: 'ghost xs', onclick: () => retryYoutubeUpload(post),
+      }, 'Coba ulang upload YouTube')),
     el('div', { class: 'row wrap kanban-actions' },
       kanbanStatus(clip) === 'rendered'
         ? el('button', { class: 'primary xs', onclick: () => setPublishStatus(clip, 'ready') }, 'Siap post')
@@ -820,6 +848,14 @@ async function retryClipSchedule(clip) {
     else toast(result.skipped?.length
       ? `Belum ada slot jadwal untuk: ${result.skipped.map(platformLabel).join(', ')}.`
       : 'Tidak ada platform aktif pada niche ini.', true);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function retryYoutubeUpload(post) {
+  try {
+    await api(`/scheduled-posts/${post.id}/youtube/retry`, { method: 'POST' });
+    await loadKanban();
+    toast('Upload YouTube masuk antrean ulang.');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -890,6 +926,7 @@ function resetNicheEditor() {
   $('niche-cancel').classList.add('hidden');
   document.querySelectorAll('#niche-platform-options input').forEach((input) => { input.checked = false; });
   renderNicheScheduleEditor();
+  renderNicheYoutubeAccount();
 }
 
 function fillNicheEditor(niche) {
@@ -901,7 +938,69 @@ function fillNicheEditor(niche) {
     input.checked = niche.platforms.includes(input.value);
   });
   renderNicheScheduleEditor(niche.schedules);
+  renderNicheYoutubeAccount(niche);
   $('niche-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderNicheYoutubeAccount(niche = null) {
+  const enabled = document.querySelector('#niche-platform-options input[value="youtube"]').checked;
+  const panel = $('niche-youtube-account');
+  panel.classList.toggle('hidden', !enabled);
+  const current = niche || nichesCache.find((item) => item.id === editingNicheId);
+  const account = current?.youtube_account;
+  $('niche-youtube-status').textContent = isWeb
+    ? 'Autopost YouTube hanya tersedia di aplikasi desktop lokal.'
+    : account
+    ? `Tersambung: ${account.channel_title} · ${account.channel_id}`
+    : editingNicheId ? 'Belum ada channel tersambung untuk niche ini.'
+      : 'Simpan niche terlebih dahulu sebelum menghubungkan channel.';
+  $('niche-youtube-connect').disabled = isWeb || !editingNicheId;
+  $('niche-youtube-connect').textContent = account ? 'Ganti channel YouTube' : 'Hubungkan channel YouTube';
+  $('niche-youtube-disconnect').classList.toggle('hidden', !account);
+  $('niche-youtube-disconnect').disabled = isWeb || !editingNicheId;
+}
+
+async function connectYoutubeChannel() {
+  if (!editingNicheId) return toast('Simpan niche terlebih dahulu.', true);
+  if (isWeb) return toast('Autopost YouTube hanya tersedia di aplikasi desktop lokal.', true);
+  const nicheId = editingNicheId;
+  const button = $('niche-youtube-connect');
+  button.disabled = true;
+  try {
+    const flow = await api(`/niches/${nicheId}/youtube/connect`, { method: 'POST' });
+    K.openExternal(flow.auth_url);
+    toast('Selesaikan otorisasi YouTube di browser yang terbuka.');
+    for (let attempt = 0; attempt < 150; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const state = await api(`/youtube/oauth/flows/${flow.flow_id}`);
+      if (state.status === 'connected') {
+        await loadNicheManager(nicheId);
+        const updated = nichesCache.find((item) => item.id === nicheId);
+        if (updated) fillNicheEditor(updated);
+        toast(`Channel YouTube ${state.channel_title} tersambung.`);
+        return;
+      }
+      if (state.status === 'failed') throw new Error(state.error || 'Otorisasi YouTube gagal.');
+    }
+    toast('Waktu menunggu otorisasi habis. Coba hubungkan ulang.', true);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function disconnectYoutubeChannel() {
+  if (!editingNicheId) return;
+  if (!confirm('Lepas channel YouTube dari niche ini?')) return;
+  const nicheId = editingNicheId;
+  try {
+    await api(`/niches/${nicheId}/youtube`, { method: 'DELETE' });
+    await loadNicheManager(nicheId);
+    const updated = nichesCache.find((item) => item.id === nicheId);
+    if (updated) fillNicheEditor(updated);
+    toast('Channel YouTube dilepas dari niche.');
+  } catch (e) { toast(e.message, true); }
 }
 
 function renderNicheList() {
@@ -916,10 +1015,14 @@ function renderNicheList() {
     const info = niche.platforms.length
       ? `${niche.platforms.map(platformLabel).join(', ')} · ${configured.length}/${niche.platforms.length} platform terjadwal`
       : 'Belum ada platform dan jadwal';
+    const channelInfo = niche.youtube_account
+      ? `YouTube: ${niche.youtube_account.channel_title}`
+      : niche.platforms.includes('youtube') ? 'YouTube belum tersambung' : '';
     list.append(el('article', { class: 'niche-list-item' },
       el('div', { class: 'niche-list-copy' },
         el('b', {}, niche.name),
         el('span', { class: 'hint' }, info),
+        channelInfo ? el('span', { class: 'hint' }, channelInfo) : null,
       ),
       el('div', { class: 'row wrap' },
         el('button', { class: 'ghost xs', onclick: () => fillNicheEditor(niche) }, 'Edit'),
@@ -952,10 +1055,13 @@ document.querySelectorAll('#niche-platform-options input').forEach((input) => {
   input.addEventListener('change', () => {
     const schedules = nicheFormData().schedules;
     renderNicheScheduleEditor(schedules);
+    renderNicheYoutubeAccount();
   });
 });
 $('niche-new').onclick = resetNicheEditor;
 $('niche-cancel').onclick = resetNicheEditor;
+$('niche-youtube-connect').onclick = connectYoutubeChannel;
+$('niche-youtube-disconnect').onclick = disconnectYoutubeChannel;
 $('niche-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const data = nicheFormData();
@@ -968,7 +1074,8 @@ $('niche-form').addEventListener('submit', async (event) => {
       body: data,
     });
     await loadNicheManager(saved.id);
-    resetNicheEditor();
+    const updated = nichesCache.find((item) => item.id === saved.id);
+    if (updated) fillNicheEditor(updated);
     toast(`Niche "${saved.name}" tersimpan.`);
   } catch (e) { toast(e.message, true); }
 });
@@ -1017,6 +1124,7 @@ async function loadSettings() {
   fillTranscribe(st.settings);
   fillWatermark(st.settings);
   fillCookies(st.settings);
+  await loadYoutubeOAuthSettings();
   if (st.settings.theme) applyTheme(st.settings.theme, false);
   if (APP_VERSION && !$('app-ver-status').dataset.checked) {
     $('app-ver-status').textContent = `Versi ${APP_VERSION}`;
@@ -1067,6 +1175,56 @@ async function loadSettings() {
       stat));
   }
 }
+
+async function loadYoutubeOAuthSettings() {
+  const panel = $('youtube-oauth-panel');
+  if (isWeb) {
+    panel.classList.add('hidden');
+    return;
+  }
+  try {
+    const status = await api('/youtube/oauth-client');
+    $('youtube-client-id').value = status.client_id || '';
+    $('youtube-client-secret').value = '';
+    $('youtube-client-secret').placeholder = status.client_secret_configured
+      ? 'tersimpan (kosongkan untuk tetap memakai)' : 'tempel OAuth Client Secret';
+    $('youtube-client-status').textContent = status.configured
+      ? 'OAuth tersimpan di penyimpanan kredensial sistem.' : 'OAuth belum dikonfigurasi.';
+    $('youtube-client-status').className = `hint ${status.configured ? 'ok' : ''}`;
+  } catch (e) {
+    $('youtube-client-status').textContent = e.message;
+    $('youtube-client-status').className = 'hint bad';
+  }
+}
+
+$('youtube-client-save').onclick = async () => {
+  try {
+    const status = await api('/youtube/oauth-client', {
+      method: 'PUT',
+      body: {
+        client_id: $('youtube-client-id').value.trim(),
+        client_secret: $('youtube-client-secret').value,
+      },
+    });
+    $('youtube-client-id').value = status.client_id || '';
+    $('youtube-client-secret').value = '';
+    await loadYoutubeOAuthSettings();
+    toast('Kredensial OAuth YouTube disimpan dengan aman.');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('youtube-open-cloud').onclick = () => K.openExternal('https://console.cloud.google.com/auth/clients');
+
+$('youtube-client-clear').onclick = async () => {
+  if (!confirm('Hapus kredensial OAuth YouTube yang tersimpan?')) return;
+  try {
+    await api('/youtube/oauth-client', {
+      method: 'PUT', body: { client_id: '', client_secret: '' },
+    });
+    await loadYoutubeOAuthSettings();
+    toast('Kredensial OAuth YouTube dihapus.');
+  } catch (e) { toast(e.message, true); }
+};
 
 const DYNAMIC_MODELS = {};
 

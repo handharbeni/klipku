@@ -1077,6 +1077,10 @@ button.xs { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
 .niche-slot { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(100px, 0.8fr) auto; gap: 7px; align-items: center; }
 .niche-slot select, .niche-slot input { width: 100%; min-width: 0; padding: 7px; }
 .niche-schedule-empty, .niche-no-slots { margin: 0; font-size: 12px; }
+.niche-youtube-account { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.niche-youtube-account h3, .niche-youtube-account p { margin: 0; }
+.niche-youtube-account .hint { font-size: 12px; }
+.niche-youtube-account #niche-youtube-status { overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .niche-layout { grid-template-columns: 1fr; }

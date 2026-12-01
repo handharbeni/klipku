@@ -7,11 +7,20 @@
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 
+CREATE TABLE youtube_accounts (
+  id            TEXT PRIMARY KEY,
+  channel_id    TEXT NOT NULL UNIQUE,
+  channel_title TEXT NOT NULL,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
 CREATE TABLE niches (
   id         TEXT PRIMARY KEY,
   name       TEXT NOT NULL UNIQUE,
   platforms  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(platforms)),
   schedules  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(schedules)),
+  youtube_account_id TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -136,6 +145,15 @@ CREATE TABLE scheduled_posts (
   status        TEXT NOT NULL DEFAULT 'scheduled'
     CHECK (status IN ('scheduled','published','cancelled')),
   published_at  TEXT,
+  youtube_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (youtube_status IN ('pending','uploading','uploaded','published','failed','needs_account','needs_auth')),
+  youtube_video_id TEXT,
+  youtube_session_url TEXT,
+  youtube_uploaded_bytes INTEGER NOT NULL DEFAULT 0,
+  youtube_attempts INTEGER NOT NULL DEFAULT 0,
+  youtube_next_attempt_at TEXT,
+  youtube_error TEXT,
+  youtube_uploaded_at TEXT,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL,
   UNIQUE (clip_id, platform)
@@ -143,6 +161,8 @@ CREATE TABLE scheduled_posts (
 CREATE INDEX scheduled_posts_clip_idx ON scheduled_posts (clip_id, scheduled_at);
 CREATE UNIQUE INDEX scheduled_posts_slot_idx
   ON scheduled_posts (platform, scheduled_at) WHERE status='scheduled';
+CREATE INDEX scheduled_posts_youtube_work_idx
+  ON scheduled_posts (youtube_status, youtube_next_attempt_at, scheduled_at) WHERE platform='youtube';
 
 -- Hasil face tracking per klip (cache, supaya render ulang tidak tracking ulang)
 -- path = [{"t":0.0,"cx":0.52,"cy":0.31,"w":0.18}] koordinat ternormalisasi 0..1, sudah dihaluskan
