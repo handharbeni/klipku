@@ -58,6 +58,7 @@ def test_upload_file_resumes_in_chunks_and_returns_video_id(monkeypatch, tmp_pat
     )
 
     assert result["id"] == "video-123"
+    assert requests[0][3]["params"]["uploadType"] == "resumable"
     assert [item[3]["headers"]["Content-Range"] for item in requests[1:]] == [
         "bytes 0-2/7", "bytes 3-5/7", "bytes 6-6/7",
     ]

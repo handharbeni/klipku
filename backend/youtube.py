@@ -501,7 +501,11 @@ def _video_metadata(clip, scheduled_at):
 
 
 def _start_resumable_upload(client, post, clip, account_id, token_box, total, mime):
-    params = {"part": "snippet,status", "notifySubscribers": "true"}
+    params = {
+        "part": "snippet,status",
+        "notifySubscribers": "true",
+        "uploadType": "resumable",
+    }
     headers = {
         "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Length": str(total),
