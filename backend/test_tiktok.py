@@ -113,7 +113,7 @@ def test_process_post_marks_inbox_delivery_without_reuploading(monkeypatch):
     assert updates[0][0][2]["tiktok_next_attempt_at"] is None
 
 
-def test_worker_waits_for_caption_before_marking_missing_account(monkeypatch):
+def test_worker_marks_missing_account_even_without_caption(monkeypatch):
     rows = [
         {"id": "post-no-caption", "social_generated_at": None, "tiktok_account_id": None},
         {"id": "post-no-account", "social_generated_at": "2026-12-01T10:00:00Z",
@@ -127,5 +127,27 @@ def test_worker_waits_for_caption_before_marking_missing_account(monkeypatch):
     tiktok.process_once()
 
     assert [(args[1], args[2]["tiktok_status"]) for args, _kwargs in updates] == [
+        ("post-no-caption", "needs_account"),
         ("post-no-account", "needs_account"),
     ]
+
+
+def test_worker_uploads_post_without_caption(monkeypatch):
+    rows = [{
+        "id": "post-no-caption",
+        "social_generated_at": None,
+        "tiktok_account_id": "account-1",
+    }]
+    uploaded = []
+    monkeypatch.setattr(tiktok.db, "all_", lambda *_args: rows)
+    monkeypatch.setattr(tiktok.keys, "get", lambda _name: "refresh-token")
+    monkeypatch.setattr(tiktok, "_claim_upload", lambda _post_id: True)
+    monkeypatch.setattr(tiktok, "_access_token", lambda _account_id: "access-token")
+    monkeypatch.setattr(
+        tiktok, "_process_post",
+        lambda post, _token: uploaded.append(post["id"]),
+    )
+
+    tiktok.process_once()
+
+    assert uploaded == ["post-no-caption"]

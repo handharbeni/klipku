@@ -715,8 +715,6 @@ def process_once():
         (now, now),
     )
     for post in posts:
-        if not post["social_generated_at"]:
-            continue
         account_id = post.get("tiktok_account_id")
         if not account_id:
             db.update("scheduled_posts", post["id"], {

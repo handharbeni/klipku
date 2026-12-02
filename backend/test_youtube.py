@@ -107,7 +107,7 @@ def test_upload_session_url_rejects_non_google_hosts():
     )
 
 
-def test_worker_waits_for_caption_before_marking_missing_channel(monkeypatch):
+def test_worker_marks_missing_channel_even_without_caption(monkeypatch):
     rows = [
         {"id": "post-no-caption", "social_generated_at": None, "youtube_account_id": None},
         {"id": "post-with-caption", "social_generated_at": "2026-12-01T09:00:00Z",
@@ -126,8 +126,32 @@ def test_worker_waits_for_caption_before_marking_missing_channel(monkeypatch):
     youtube.process_once()
 
     assert [(args[1], args[2]["youtube_status"]) for args in updates] == [
+        ("post-no-caption", "needs_account"),
         ("post-with-caption", "needs_account"),
     ]
+
+
+def test_worker_uploads_post_without_caption(monkeypatch):
+    rows = [{
+        "id": "post-no-caption",
+        "social_generated_at": None,
+        "youtube_account_id": "account-1",
+    }]
+    uploaded = []
+
+    def fake_all(sql, _args=()):
+        if "youtube_status IN ('pending','uploading')" in sql:
+            return rows
+        return []
+
+    monkeypatch.setattr(youtube.db, "all_", fake_all)
+    monkeypatch.setattr(youtube.keys, "get", lambda _name: "refresh-token")
+    monkeypatch.setattr(youtube, "_claim_upload", lambda _post_id: True)
+    monkeypatch.setattr(youtube, "_publish_post", lambda post: uploaded.append(post["id"]))
+
+    youtube.process_once()
+
+    assert uploaded == ["post-no-caption"]
 
 
 def test_oauth_client_secret_is_never_returned(monkeypatch):

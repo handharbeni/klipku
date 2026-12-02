@@ -85,7 +85,7 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 1. Di Google Cloud, buat project, aktifkan **YouTube Data API v3**, siapkan OAuth consent screen, lalu buat OAuth Client bertipe **Desktop app**. Saat aplikasi OAuth masih berstatus Testing, tambahkan akun YouTube sebagai test user.
 2. Buka **Pengaturan → YouTube & Folder**, masukkan Client ID dan Client Secret. Kredensial dan token disimpan di Keychain macOS / Credential Manager Windows.
 3. Buka **Niche**, aktifkan YouTube dan jadwalnya, simpan niche, lalu pilih **Hubungkan channel YouTube**. Otorisasi dilakukan di browser; satu niche ditautkan ke satu channel. Versi awal ini mensyaratkan satu channel per akun Google yang diotorisasi.
-4. Setelah render dan caption AI selesai, Klipku mengunggah video sebagai private dengan judul hook, caption/tagar, lalu meminta YouTube memublikasikannya pada slot yang ditentukan. Aplikasi harus berjalan untuk mengunggah file; setelah upload selesai, YouTube yang menangani waktu publikasinya.
+4. Setelah render, Klipku mengunggah video sebagai private dengan judul hook dan caption/tagar jika tersedia, lalu meminta YouTube memublikasikannya pada slot yang ditentukan. Caption AI bukan syarat upload. Aplikasi harus berjalan untuk mengunggah file; setelah upload selesai, YouTube yang menangani waktu publikasinya.
 
 Autopost ini tersedia di aplikasi desktop lokal. Kuota YouTube Data API dan kebijakan OAuth Google tetap berlaku; OAuth consent screen dalam mode Testing dapat membuat refresh token kedaluwarsa setelah 7 hari. Lihat panduan resmi [OAuth Desktop Google](https://developers.google.com/identity/protocols/oauth2/native-app) dan [YouTube video upload API](https://developers.google.com/youtube/data/guides/uploading_a_video).
 

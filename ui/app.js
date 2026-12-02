@@ -732,7 +732,7 @@ function kanbanCard(clip) {
           weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
         });
         const youtubeState = post.platform === 'youtube' ? ({
-          pending: clip.social_generated_at ? ' · menunggu upload' : ' · menunggu caption AI',
+          pending: ' · menunggu upload',
           uploaded: ' · private di YouTube, menunggu tayang',
           published: ' · sudah tayang di YouTube',
           failed: ` · upload gagal: ${post.youtube_error || 'coba ulang'}`,
@@ -741,7 +741,7 @@ function kanbanCard(clip) {
           uploading: ' · sedang upload',
         }[post.youtube_status] || '') : '';
         const tiktokState = post.platform === 'tiktok' ? ({
-          pending: clip.social_generated_at ? ' · menunggu jadwal upload' : ' · menunggu caption AI',
+          pending: ' · menunggu jadwal upload',
           uploading: ` · sedang upload${post.tiktok_uploaded_bytes ? ` (${Math.round(post.tiktok_uploaded_bytes / 1048576)} MB)` : ''}`,
           processing: ' · diproses TikTok',
           inbox: ' · di Inbox TikTok; selesaikan di aplikasi',

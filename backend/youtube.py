@@ -766,8 +766,6 @@ def process_once():
         (now,),
     )
     for post in pending:
-        if not post["social_generated_at"]:
-            continue
         if not post["youtube_account_id"]:
             db.update("scheduled_posts", post["id"], {
                 "youtube_status": "needs_account",

@@ -41,3 +41,26 @@ def test_generation_fails_explicitly_when_ai_omits_a_clip(monkeypatch):
         assert "tidak menghasilkan" in str(exc)
     else:
         raise AssertionError("missing AI output must not be treated as success")
+
+
+def test_generation_retries_non_json_response_without_json_mode(monkeypatch):
+    calls = []
+
+    def fake_chat(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return ""
+        return json.dumps({"clips": [{
+            "id": "clip-1",
+            "caption": "Cerita singkat tentang ide ini.",
+            "hashtags": ["kreator", "video", "shorts"],
+        }]})
+
+    monkeypatch.setattr(social_copy, "chat", fake_chat)
+    clip = {"id": "clip-1", "start_s": 0, "end_s": 2, "segments": "[]"}
+
+    result = social_copy.generate([clip], [], "groq", "test-model", "test-key")
+
+    assert result["clip-1"]["caption"] == "Cerita singkat tentang ide ini."
+    assert calls[0]["max_tokens"] >= 400
+    assert calls[1]["json_mode"] is False
