@@ -24,6 +24,21 @@ def _response():
     return json.dumps({"clips": clips})
 
 
+def _product_response():
+    clips = []
+    for start, end, score, product in [
+        (0, 5, 85, "Acme Thermos"),
+        (17, 22, 95, "  ACME   thermos "),
+        (34, 39, 80, "Acme Mug"),
+    ]:
+        clips.append({
+            "start": start, "end": end, "peak": start + 2,
+            "hook": score, "flow": score, "value": score,
+            "title": f"Momen {start}", "reason": "Poin utama", "product": product,
+        })
+    return json.dumps({"clips": clips})
+
+
 def _detect(clip_count, clip_mode="count", **kwargs):
     with patch.object(detect, "chat", return_value=_response()):
         return detect.detect(
@@ -54,3 +69,15 @@ def test_viral_mode_selects_only_highest_scoring_clip():
 
 def test_fixed_count_mode_keeps_requested_limit():
     assert len(_detect(clip_count=2)) == 2
+
+
+def test_object_tracking_keeps_only_the_best_clip_for_each_product():
+    with patch.object(detect, "chat", return_value=_product_response()) as chat:
+        clips = detect.detect(
+            _transcript(), 100, 3, "30", "groq", "test-model", "test-key",
+            job=None, emit=lambda *_args, **_kwargs: None, object_tracking=True,
+        )
+
+    assert [clip["hook_title"] for clip in clips] == ["Momen 17", "Momen 34"]
+    assert all("product_key" not in clip for clip in clips)
+    assert "pilih hanya satu klip terbaik" in chat.call_args.args[3]

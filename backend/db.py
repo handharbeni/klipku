@@ -91,6 +91,8 @@ def _migrate(c):
         c.execute("ALTER TABLE clips ADD COLUMN niche_id TEXT REFERENCES niches(id) ON DELETE RESTRICT")
     if "format_options" not in cols:
         c.execute("ALTER TABLE clips ADD COLUMN format_options TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(format_options))")
+    if "object_tracking" not in cols:
+        c.execute("ALTER TABLE clips ADD COLUMN object_tracking INTEGER NOT NULL DEFAULT 0 CHECK (object_tracking IN (0,1))")
     if "title_overlay" not in cols:
         c.execute("ALTER TABLE clips ADD COLUMN title_overlay INTEGER NOT NULL DEFAULT 0 CHECK (title_overlay IN (0,1))")
     if "gaming_crop" not in cols:

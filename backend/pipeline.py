@@ -124,6 +124,9 @@ def _ensure_output_dir(requested: str | None, st: dict) -> Path:
 
 
 def create_session(params: dict) -> dict:
+    video_format = params.get("format") or "face916"
+    if params.get("object_tracking") and video_format not in {"face916", "square"}:
+        raise ValueError("Smart product/object tracking tersedia untuk format Face 9:16 dan Square")
     st = db.get_settings()
     sid = db.new_id()
     out = _ensure_output_dir(params.get("output_dir"), st)
@@ -166,7 +169,7 @@ def create_session(params: dict) -> dict:
         sub_lang = ""
     raw_urls = [str(u).strip() for u in (params.get("urls") or []) if str(u).strip()]
     opts = {
-        "format": params.get("format") or "face916",
+        "format": video_format,
         "resolution": params.get("resolution") or st.get("resolution") or "1080p",
         "subtitle_on": 1 if params.get("subtitle_on", True) else 0,
         "subtitle_lang": sub_lang,
@@ -180,7 +183,8 @@ def create_session(params: dict) -> dict:
         "promo_text": (params.get("promo_text") or "").strip()[:1000],
         "compile_mode": 1 if (params.get("compile_mode") or len(raw_urls) > 1) else 0,
         "clip_mode": clip_mode,
-        "face_tracking": 1 if params.get("face_tracking", True) else 0,
+        "face_tracking": 1 if params.get("face_tracking", True) and not params.get("object_tracking") else 0,
+        "object_tracking": 1 if params.get("object_tracking") else 0,
         "sources": sources,
         "urls": raw_urls if len(raw_urls) > 1 else [],
     }
@@ -199,7 +203,8 @@ def retry(session_id):
     opts = {"format": "face916", "resolution": st["resolution"], "subtitle_on": 1, "subtitle_lang": "",
             "gaming_split": 0.40,
             "caption_style_id": st.get("caption_style_id") or styles.DEFAULT_ID, "title_overlay": 0,
-            "hook_clip_on": 0, "face_tracking": 1, "prompt": "", "compile_mode": 0, "urls": [], **opts}
+            "hook_clip_on": 0, "face_tracking": 1, "object_tracking": 0, "prompt": "", "compile_mode": 0,
+            "urls": [], **opts}
     # pakai pengaturan terbaru: biasanya user baru memperbaiki key/mode/provider sebelum Coba lagi
     with _jobs_lock:
         if session_id in _jobs:
@@ -503,11 +508,11 @@ def _run_multilink_pipeline(sid, s, opts, work: Path, job: Job, ev):
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     db.exec_(
         "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-        "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "heat_score, reason, hook_title, format, face_tracking, object_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (db.new_id(), sid, s["niche_id"], 1, 0.0, round(total_dur, 3), avg_sc, avg_hook, avg_flow, avg_val,
-         0, reason[:300], hook_title, opts["format"], opts["face_tracking"], opts["subtitle_on"], opts["gaming_split"],
+         0, reason[:300], hook_title, opts["format"], opts["face_tracking"], opts["object_tracking"], opts["subtitle_on"], opts["gaming_split"],
          opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), clip_segs[0]["s"],
          json.dumps(clip_segs, ensure_ascii=False), db.now(), db.now()),
@@ -596,16 +601,17 @@ def _run_pipeline(sid, opts, job: Job):
                    s["provider"], s["model"], keys.get(s["provider"]), job, ev,
                    heatmap=heatmap, prompt=prompt, compile_mode=compile_mode,
                    include_brief=include_brief, exclude_brief=exclude_brief,
-                   clip_mode=opts.get("clip_mode", "count"), product_hint=opts.get("promo_text", ""))
+                   clip_mode=opts.get("clip_mode", "count"), product_hint=opts.get("promo_text", ""),
+                   object_tracking=bool(opts.get("object_tracking")))
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     for rank, c in enumerate(found, 1):
         db.exec_(
             "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-            "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+            "heat_score, reason, hook_title, format, face_tracking, object_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
             "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (db.new_id(), sid, s["niche_id"], rank, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
-             c["score_value"], c.get("heat_score", 0), c["reason"], c["hook_title"], opts["format"], opts["face_tracking"],
+             c["score_value"], c.get("heat_score", 0), c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["object_tracking"],
              opts["subtitle_on"], opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"],
              opts["title_overlay"], opts.get("hook_clip_on", 0), c.get("peak_s"),
              json.dumps(c.get("segments") or [], ensure_ascii=False), opts.get("promo_text", ""),
@@ -733,11 +739,11 @@ def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_even
     c = combined[0]
     db.exec_(
         "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-        "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "heat_score, reason, hook_title, format, face_tracking, object_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (db.new_id(), sid, session["niche_id"], 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
-         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["subtitle_on"],
+         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["object_tracking"], opts["subtitle_on"],
          opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
          opts.get("promo_text", ""), db.now(), db.now()),
@@ -861,11 +867,11 @@ def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_even
     c = combined[0]
     db.exec_(
         "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-        "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "heat_score, reason, hook_title, format, face_tracking, object_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (db.new_id(), sid, session["niche_id"], 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
-         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["subtitle_on"],
+         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["object_tracking"], opts["subtitle_on"],
          opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
          opts.get("promo_text", ""), db.now(), db.now()),
@@ -1003,20 +1009,25 @@ def _run_render(sid, clip_ids, job: Job, info=None):
         n = len(clips)
         label = f"Klip {i + 1} dari {n}"
         manual_gaming = c["format"] == "gaming916" and json.loads(c.get("gaming_crop") or "{}").get("mode") == "manual"
-        use_track = bool(c["face_tracking"]) and c["format"] in TRACKED and not manual_gaming
+        object_tracking = bool(c.get("object_tracking")) and c["format"] in {"face916", "square"}
+        use_track = (bool(c["face_tracking"]) or object_tracking) and c["format"] in TRACKED and not manual_gaming
         track_row = db.one("SELECT path FROM crop_tracks WHERE clip_id=?", (c["id"],)) if use_track else None
         needs_track = use_track and read_tracking_cache(
-            track_row["path"] if track_row else None, c["format"], clip_segments(c, s.get("duration_s"))
+            track_row["path"] if track_row else None, c["format"], clip_segments(c, s.get("duration_s")),
+            "object" if object_tracking else "face"
         ) is None
         split = 0.35 if needs_track else 0.0
 
         def track_prog(frac, i=i, n=n, label=label, split=split):
-            progress(sid, "render", (i + frac * split) * 100 / n, f"{label} · mencari wajah")
+            progress(sid, "render", (i + frac * split) * 100 / n,
+                     f"{label} · {'mencari objek' if object_tracking else 'mencari wajah'}")
 
         def enc_prog(frac, i=i, n=n, label=label, split=split):
             progress(sid, "render", (i + split + frac * (1 - split)) * 100 / n, f"{label} · render")
 
-        progress(sid, "render", i * 100 / n, f"{label} · {'mencari wajah' if needs_track else 'render'}", force=True)
+        progress(sid, "render", i * 100 / n,
+                 f"{label} · {'mencari objek' if object_tracking else 'mencari wajah'}" if needs_track else f"{label} · render",
+                 force=True)
         out = res / f"{c['rank']:02d} - {safe_name(c['hook_title'], 60)}.mp4"
         old = c.get("output_path")
         try:
@@ -1112,7 +1123,7 @@ def watermark_settings():
     return wm
 
 
-def read_tracking_cache(raw, fmt, segments):
+def read_tracking_cache(raw, fmt, segments, tracking_mode="face"):
     if not raw:
         return None
     try:
@@ -1120,6 +1131,8 @@ def read_tracking_cache(raw, fmt, segments):
     except (ValueError, TypeError):
         return None
     if not isinstance(analysis, dict):
+        return None
+    if analysis.get("tracking_mode", "face") != tracking_mode:
         return None
     if fmt == "gaming916" and len(segments) > 1:
         cameras = analysis.get("facecams")
@@ -1131,14 +1144,15 @@ def read_tracking_cache(raw, fmt, segments):
 
 
 def _analysis(sid, s, c, src, job, on_progress=None):
-    """Ambil analisis wajah dari cache, atau hitung (status klip: tracking)."""
+    """Ambil analisis tracking dari cache, atau hitung (status klip: tracking)."""
     timeline = clip_segments(c, s.get("duration_s"))
     with db.conn() as conn:
         conn.execute("BEGIN")
         current = db.one("SELECT * FROM clips WHERE id=?", (c["id"],))
         row = db.one("SELECT path FROM crop_tracks WHERE clip_id=?", (c["id"],))
         if row and current and clip_segments(current, s.get("duration_s")) == timeline:
-            cached = read_tracking_cache(row["path"], c["format"], timeline)
+            tracking_mode = "object" if c.get("object_tracking") and c.get("format") in {"face916", "square"} else "face"
+            cached = read_tracking_cache(row["path"], c["format"], timeline, tracking_mode)
             if cached is not None:
                 return cached
     db.update("clips", c["id"], {"status": "tracking"})
@@ -1155,16 +1169,20 @@ def _analysis(sid, s, c, src, job, on_progress=None):
                 "INSERT OR REPLACE INTO crop_tracks(clip_id, mode, path, shots, created_at) VALUES(?,?,?,?,?)",
                 (c["id"], "auto", json.dumps(a), json.dumps([sh["s"] for sh in a["shots"]]), db.now()))
     n2 = sum(1 for sh in a["shots"] if len(sh["tracks"]) >= 2)
-    log_line(sid, f"Klip {c['rank']}: {len(a['shots'])} shot, {n2} shot 2 orang, "
-                  f"facecam {'ketemu' if a.get('facecam') else 'tidak ketemu'} ({time.time() - t0:.0f} dtk)")
+    if a.get("tracking_mode") == "object":
+        detail = f"{sum(bool(sh['tracks']) for sh in a['shots'])} shot dengan objek utama"
+    else:
+        detail = f"{n2} shot 2 orang, facecam {'ketemu' if a.get('facecam') else 'tidak ketemu'}"
+    log_line(sid, f"Klip {c['rank']}: {len(a['shots'])} shot, {detail} ({time.time() - t0:.0f} dtk)")
     return a
 
 
-def analyze_segments(src, width, height, fps, segs, job, on_progress=None):
-    """Analyze faces and shots across clip segments without reading or writing DB state."""
+def analyze_segments(src, width, height, fps, segs, job, on_progress=None, tracking_mode="face"):
+    """Analyze faces or salient objects and shots without reading or writing DB state."""
+    analyze_part = analyze_objects if tracking_mode == "object" else analyze
     if len(segs) == 1:
         ss, se = segs[0]
-        return analyze(src, ss, se - ss, width, height, job, fps or 30.0, on_progress)
+        return analyze_part(src, ss, se - ss, width, height, job, fps or 30.0, on_progress)
     # Hook 5 detik di depan + segmen cerita utama: analisis keduanya lalu gabungkan timeline shot
     tot = sum(max(0.1, se - ss) for ss, se in segs)
     shots, samples, fc = [], 0, None
@@ -1173,7 +1191,7 @@ def analyze_segments(src, width, height, fps, segs, job, on_progress=None):
     for ss, se in segs:
         d = max(0.1, se - ss)
         sub_cb = (lambda frac, off=offset, d=d: on_progress((off + frac * d) / tot)) if on_progress else None
-        part = analyze(src, ss, d, width, height, job, fps or 30.0, sub_cb)
+        part = analyze_part(src, ss, d, width, height, job, fps or 30.0, sub_cb)
         for sh in part["shots"]:
             shots.append({**sh, "s": round(sh["s"] + offset, 4), "e": round(sh["e"] + offset, 4)})
         facecams.append({"s": offset, "e": offset + d, "facecam": part.get("facecam")})
@@ -1181,17 +1199,22 @@ def analyze_segments(src, width, height, fps, segs, job, on_progress=None):
         if part.get("facecam"):
             fc = part["facecam"]
         offset += d
-    return {"shots": shots, "facecam": fc, "facecams": facecams, "samples": samples}
+    result = {"shots": shots, "facecam": fc, "facecams": facecams, "samples": samples}
+    if tracking_mode == "object":
+        result["tracking_mode"] = "object"
+    return result
 
 
 def compute_analysis(sid, s, c, src, job, on_progress=None):
     segs = clip_segments(c, s.get("duration_s"))
+    tracking_mode = "object" if c.get("object_tracking") and c.get("format") in {"face916", "square"} else "face"
     try:
-        return analyze_segments(src, s["width"], s["height"], s["fps"] or 30.0, segs, job, on_progress)
+        return analyze_segments(src, s["width"], s["height"], s["fps"] or 30.0, segs, job, on_progress,
+                                tracking_mode=tracking_mode)
     except Cancelled:
         raise
     except Exception as e:  # noqa: BLE001  tracking gagal: render tetap jalan dengan crop tengah
-        log_line(sid, f"Klip {c['rank']}: deteksi wajah gagal ({e}), pakai crop tengah.")
+        log_line(sid, f"Klip {c['rank']}: analisis tracking gagal ({e}), pakai crop tengah.")
         return None
 
 

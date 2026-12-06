@@ -1,10 +1,9 @@
-"""Analisis wajah per klip (format-independen), hasilnya di-cache di crop_tracks.
+"""Analisis wajah atau objek visual per klip, hasilnya di-cache di crop_tracks.
 
 Cara kerja:
 1. ffmpeg decode rentang klip ke frame kecil (lebar 640) pada 8 fps, dibaca lewat pipe.
-2. YuNet mendeteksi wajah tiap frame. Histogram warna mendeteksi pergantian shot.
-3. Per shot: wajah dikelompokkan berdasarkan posisi -> "track" (orang).
-   Track yang muncul di cukup banyak frame dianggap orang di shot itu.
+2. YuNet mendeteksi wajah; saliency dan optical flow mengikuti objek. Histogram warna mendeteksi pergantian shot.
+3. Per shot: target yang cukup konsisten dipakai untuk menentukan framing.
 4. Facecam (untuk format Gaming): wajah yang posisinya hampir diam sepanjang klip.
 
 Semua koordinat dinormalisasi 0..1 terhadap frame sumber.
@@ -131,6 +130,127 @@ def analyze(src, start, dur, src_w, src_h, job, src_fps=30.0, on_progress=None) 
     if fc:
         fc["rect"] = _facecam_rect(fc, samples, keep)
     return {"shots": shots, "facecam": fc, "samples": len(samples)}
+
+
+def analyze_objects(src, start, dur, src_w, src_h, job, src_fps=30.0, on_progress=None) -> dict:
+    """Cari area visual paling menonjol lalu ikuti pergeserannya dengan optical flow."""
+    import cv2
+
+    samples = []
+    previous_frame = previous_object = None
+    for t, fr in _frames(src, start, dur, src_w, src_h, job):
+        if on_progress and len(samples) % FPS == 0:
+            on_progress(min(0.95, t / max(dur, 0.1)))
+        sig = _sig(fr)
+        if samples and _is_cut(samples[-1][2], sig):
+            previous_frame = previous_object = None
+        obj = _salient_object(fr, previous_frame, previous_object)
+        samples.append((t, obj, sig))
+        previous_frame, previous_object = fr, obj
+    if not samples:
+        return {"shots": [{"s": 0.0, "e": dur, "tracks": []}], "facecam": None,
+                "samples": 0, "tracking_mode": "object"}
+
+    cuts = [0.0]
+    for i in range(1, len(samples)):
+        if _is_cut(samples[i - 1][2], samples[i][2]):
+            cuts.append(_refine_cut(src, start, samples[i - 1][0], samples[i][0],
+                                    src_w, src_h, job, src_fps or 30.0))
+    cuts.append(dur)
+    shots = []
+    for a, b in zip(cuts, cuts[1:]):
+        if shots and b - a < MIN_SHOT:
+            shots[-1]["e"] = b
+            continue
+        shots.append({"s": max(0.0, a), "e": b})
+    if len(shots) > 1 and shots[0]["e"] - shots[0]["s"] < MIN_SHOT:
+        shots[1]["s"] = 0.0
+        shots.pop(0)
+
+    for sh in shots:
+        objects = [obj for t, obj, _ in samples if sh["s"] <= t < sh["e"] and obj]
+        presence = len(objects) / max(1, sum(sh["s"] <= t < sh["e"] for t, _, _ in samples))
+        if presence < PRESENCE:
+            sh["tracks"] = []
+            continue
+        sh["tracks"] = [{
+            key: float(np.median([obj[key] for obj in objects]))
+            for key in ("cx", "cy", "w", "h")
+        } | {"presence": round(min(1.0, presence), 3)}]
+    return {"shots": shots, "facecam": None, "samples": len(samples), "tracking_mode": "object"}
+
+
+def _salient_candidates(frame):
+    """Rank contiguous areas by local color contrast, size, and proximity to frame center."""
+    import cv2
+
+    H, W = frame.shape[:2]
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
+    sigma = max(5.0, min(W, H) * 0.045)
+    local = cv2.GaussianBlur(lab, (0, 0), sigmaX=sigma, sigmaY=sigma)
+    contrast = np.linalg.norm(lab - local, axis=2)
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    edge = cv2.Canny(gray, 48, 120).astype(np.float32) / 255.0
+    saliency = cv2.GaussianBlur(contrast + edge * 12.0, (0, 0), 2.0)
+    threshold = max(float(np.percentile(saliency, 88)), float(saliency.mean() + saliency.std() * 0.45))
+    mask = (saliency >= threshold).astype(np.uint8) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    candidates = []
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        area = w * h / (W * H)
+        if area < 0.004 or area > 0.58 or w < W * 0.035 or h < H * 0.035:
+            continue
+        aspect = w / h
+        if aspect < 0.18 or aspect > 5.5:
+            continue
+        roi = saliency[y:y + h, x:x + w]
+        cx, cy = (x + w / 2) / W, (y + h / 2) / H
+        center = max(0.45, 1.0 - math.hypot(cx - 0.5, (cy - 0.5) * W / H))
+        score = float(roi.mean()) * math.sqrt(area) * center
+        candidates.append({"cx": cx, "cy": cy, "w": w / W, "h": h / H, "score": score})
+    return sorted(candidates, key=lambda item: item["score"], reverse=True)
+
+
+def _salient_object(frame, previous_frame, previous_object):
+    import cv2
+
+    candidates = _salient_candidates(frame)
+    predicted = None
+    if previous_frame is not None and previous_object:
+        h, w = frame.shape[:2]
+        x = int((previous_object["cx"] - previous_object["w"] / 2) * w)
+        y = int((previous_object["cy"] - previous_object["h"] / 2) * h)
+        rw = max(2, int(previous_object["w"] * w))
+        rh = max(2, int(previous_object["h"] * h))
+        mask = np.zeros(previous_frame.shape[:2], np.uint8)
+        mask[max(0, y):min(h, y + rh), max(0, x):min(w, x + rw)] = 255
+        points = cv2.goodFeaturesToTrack(cv2.cvtColor(previous_frame, cv2.COLOR_BGR2GRAY),
+                                         maxCorners=80, qualityLevel=0.01, minDistance=5, mask=mask)
+        if points is not None and len(points) >= 3:
+            moved, status, _ = cv2.calcOpticalFlowPyrLK(
+                cv2.cvtColor(previous_frame, cv2.COLOR_BGR2GRAY),
+                cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), points, None,
+            )
+            if moved is not None and status is not None and int(status.sum()) >= 3:
+                delta = np.median((moved - points)[status.reshape(-1) == 1], axis=0).reshape(-1)
+                predicted = dict(previous_object)
+                predicted["cx"] = min(1.0, max(0.0, predicted["cx"] + float(delta[0]) / w))
+                predicted["cy"] = min(1.0, max(0.0, predicted["cy"] + float(delta[1]) / h))
+
+    if candidates:
+        if predicted:
+            best = max(candidates, key=lambda item: item["score"] *
+                       math.exp(-math.hypot(item["cx"] - predicted["cx"],
+                                            (item["cy"] - predicted["cy"]) * frame.shape[1] / frame.shape[0]) * 3))
+        else:
+            best = candidates[0]
+        return {key: best[key] for key in ("cx", "cy", "w", "h")}
+    if predicted:
+        return {key: predicted[key] for key in ("cx", "cy", "w", "h")}
+    return None
 
 
 def _tracks(ss):
@@ -290,14 +410,14 @@ def _fit(w, h, x, y, src_w, src_h):
     return (w, h, x - x % 2, y - y % 2)
 
 
-def _box(cx, cy, face_h, ratio, src_w, src_h, scale_face=2.8, full_height=False):
-    """Kotak crop rasio w/h di sekitar wajah, di dalam frame. Koordinat piksel sumber."""
-    h = src_h if full_height else min(src_h, max(src_h * 0.32, face_h * src_h * scale_face))
+def _box(cx, cy, target_h, ratio, src_w, src_h, scale_target=2.8, full_height=False, anchor_y=0.38):
+    """Kotak crop rasio w/h di sekitar target, di dalam frame. Koordinat piksel sumber."""
+    h = src_h if full_height else min(src_h, max(src_h * 0.32, target_h * src_h * scale_target))
     w = h * ratio
     if w > src_w:
         w, h = src_w, src_w / ratio
-    # wajah sekitar sepertiga atas kotak
-    return _fit(w, h, cx * src_w - w / 2, cy * src_h - h * 0.38, src_w, src_h)
+    # Wajah sedikit di atas tengah; objek memakai anchor tengah.
+    return _fit(w, h, cx * src_w - w / 2, cy * src_h - h * anchor_y, src_w, src_h)
 
 
 def layout_segments(analysis, ratio, src_w, src_h, allow_dual=True):
@@ -306,11 +426,12 @@ def layout_segments(analysis, ratio, src_w, src_h, allow_dual=True):
     ratio = W/H output. kind: single (1 kotak) | dual (2 kotak, atas-bawah).
     """
     segs = []
+    object_mode = analysis.get("tracking_mode") == "object"
     single_w_frac = min(1.0, src_h * ratio / src_w)  # lebar kotak tinggi-penuh relatif frame
     prev = None
     for sh in analysis["shots"]:
         tr = sh["tracks"]
-        if len(tr) >= 2 and allow_dual:
+        if len(tr) >= 2 and allow_dual and not object_mode:
             a, b = sorted(tr[:2], key=lambda t: t["cx"])
             if b["cx"] - a["cx"] + max(a["w"], b["w"]) <= single_w_frac * 0.92:
                 # dua wajah muat dalam satu crop tinggi-penuh: crop di tengah keduanya
@@ -325,8 +446,11 @@ def layout_segments(analysis, ratio, src_w, src_h, allow_dual=True):
                                        _box(b["cx"], b["cy"], fh, half, src_w, src_h)]})
         elif tr:
             t = tr[0]
+            focus_h = max(t["h"], t["w"] / ratio) if object_mode else t["h"]
             segs.append({"s": sh["s"], "e": sh["e"], "kind": "single",
-                         "boxes": [_box(t["cx"], t["cy"], t["h"], ratio, src_w, src_h, full_height=True)]})
+                         "boxes": [_box(t["cx"], t["cy"], focus_h, ratio, src_w, src_h,
+                                        scale_target=2.8, full_height=not object_mode,
+                                        anchor_y=0.5 if object_mode else 0.38)]})
         else:
             # tanpa wajah: pakai posisi shot sebelumnya kalau ada, kalau tidak di tengah
             box = prev["boxes"][0] if prev and prev["kind"] == "single" else \

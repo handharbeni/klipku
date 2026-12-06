@@ -171,7 +171,8 @@ def run(vid, attempt):
                 key = json.dumps([str(src), snap["source_signature"], info["width"], info["height"],
                                   session["fps"], segments])
                 raw = row["analysis"] if same_geometry and row["analysis_key"] in (None, key) else None
-                analysis = pipeline.read_tracking_cache(raw, clip["format"], segments)
+                tracking_mode = "object" if clip.get("object_tracking") and clip["format"] in {"face916", "square"} else "face"
+                analysis = pipeline.read_tracking_cache(raw, clip["format"], segments, tracking_mode)
                 if analysis is None:
                     previous = db.one(
                         "SELECT analysis FROM export_revisions WHERE clip_id=? AND analysis_key=? "
@@ -179,7 +180,7 @@ def run(vid, attempt):
                         (clip["id"], key, row["revision"]),
                     )
                     analysis = pipeline.read_tracking_cache(previous["analysis"] if previous else None,
-                                                            clip["format"], segments)
+                                                            clip["format"], segments, tracking_mode)
                 if analysis is None:
                     analysis = pipeline.compute_analysis(session["id"], session, clip, src, job)
                 if analysis is not None:

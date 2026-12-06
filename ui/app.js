@@ -253,9 +253,21 @@ function updateResolutionLabels(format) {
 
 const fmtChoice = choice('format', (v) => {
   $('split-box').classList.toggle('hidden', v !== 'gaming916');
+  const objectSupported = ['face916', 'square'].includes(v);
+  if (!objectSupported && $('smart-object-tracking').checked) {
+    $('smart-object-tracking').checked = false;
+    if (v === 'gaming916') $('smart-face-tracking').checked = true;
+  }
+  $('smart-object-tracking').disabled = !objectSupported;
   updateResolutionLabels(v);
 });
 updateResolutionLabels(fmtChoice.get());
+$('smart-face-tracking').addEventListener('change', () => {
+  if ($('smart-face-tracking').checked) $('smart-object-tracking').checked = false;
+});
+$('smart-object-tracking').addEventListener('change', () => {
+  if ($('smart-object-tracking').checked) $('smart-face-tracking').checked = false;
+});
 $('split').addEventListener('input', () => { $('split-val').textContent = `${$('split').value}%`; });
 
 // ---------- 3. caption (preset dipilih di sini, dirender oleh renderPresets) ----------
@@ -413,6 +425,7 @@ $('run').onclick = async () => {
         title_overlay: $('title-ov').checked,
         hook_clip_on: $('hook-clip').checked,
         face_tracking: $('smart-face-tracking').checked,
+        object_tracking: $('smart-object-tracking').checked,
         include_brief: $('brief-include').value.trim() || null,
         exclude_brief: $('brief-exclude').value.trim() || null,
         promo_text: $('promo-text').value.trim() || null,
@@ -624,7 +637,9 @@ function trackNote(c) {
     } catch { /* abaikan */ }
   }
   const t = c.tracking;
-  if (t && c.face_tracking) {
+  if (t && c.object_tracking && t.tracking_mode === 'object') {
+    if (t.object_shots) tags.push(`${t.object_shots} shot · objek utama`);
+  } else if (t && c.face_tracking) {
     if (c.format === 'gaming916') tags.push(t.facecam ? 'Facecam ketemu' : 'Facecam tengah');
     else if (['face916', 'square'].includes(c.format)) {
       if (t.face_shots < t.shots) tags.push(`${t.shots - t.face_shots} shot tanpa wajah`);
@@ -1687,7 +1702,8 @@ function refreshLayout() {
   if (!ED.clip || gcIsManual()) return;
   const cid = ED.clip.id;
   const body = {
-    format: ED.format, face_tracking: $('ed-face').checked, gaming_split: gcSplit(), gaming_crop: ED.gamingCrop,
+    format: ED.format, face_tracking: $('ed-face').checked, object_tracking: $('ed-object').checked,
+    gaming_split: gcSplit(), gaming_crop: ED.gamingCrop,
     start_s: ED.start_s, end_s: ED.end_s, segments: ED.segments,
     hook_clip_on: $('ed-hook-clip').checked, peak_s: ED.peak, format_options: ED.formatOptions,
   };
@@ -2597,6 +2613,7 @@ async function openEditor(cid) {
   edFmt.set(c.format);
   edGmode.set(ED.gamingCrop.mode);
   $('ed-face').checked = !!c.face_tracking;
+  $('ed-object').checked = !!c.object_tracking;
   $('ed-split').value = Math.round((c.gaming_split || 0.4) * 100);
   $('ed-hook-clip').checked = !!c.hook_clip_on;
   edRenderDurUi();
@@ -2724,10 +2741,18 @@ function edFormatUi() {
   $('ed-no-facecam').disabled = manual;
   $('ed-crop-box').classList.toggle('hidden', !manual);
   $('ed-split-val').textContent = `${$('ed-split').value}%`;
+  const objectSupported = ['face916', 'square'].includes(f);
+  if (!objectSupported && $('ed-object').checked) {
+    $('ed-object').checked = false;
+    if (f === 'gaming916') $('ed-face').checked = true;
+  }
   $('ed-face').disabled = !['face916', 'square', 'gaming916'].includes(f) || manual;
+  $('ed-object').disabled = !objectSupported || manual;
   $('ed-stage-hint').textContent = manual
     ? 'Preview langsung sesuai area Facecam (atas) dan Gameplay (bawah) yang kamu pilih.'
-    : 'Preview memakai video sumber dengan crop tengah. Posisi wajah dan layout 2 orang terlihat di hasil render.';
+    : $('ed-object').checked
+      ? 'Preview mencari area visual paling menonjol dan mengikuti posisinya pada klip ini.'
+      : 'Preview mengikuti wajah dan layout 2 orang pada klip ini.';
   edStageShape();
   showFraming();
   refreshLayout();
@@ -2736,7 +2761,14 @@ function edFormatUi() {
   drawOverlay();
 }
 $('ed-split').addEventListener('input', edFormatUi);
-$('ed-face').addEventListener('change', edFormatUi);
+$('ed-face').addEventListener('change', () => {
+  if ($('ed-face').checked) $('ed-object').checked = false;
+  edFormatUi();
+});
+$('ed-object').addEventListener('change', () => {
+  if ($('ed-object').checked) $('ed-face').checked = false;
+  edFormatUi();
+});
 for (const [id, key] of [['ed-gameplay-fit', 'gameplay_fit'], ['ed-gaming-swap', 'swap'], ['ed-no-facecam', 'no_facecam']]) {
   $(id).addEventListener('change', () => {
     ED.gamingCrop[key] = $(id).checked ? (key === 'no_facecam' ? 'fit' : true) : false;
@@ -3089,7 +3121,8 @@ function edPayload() {
   return {
     hook_title: $('ed-title').value, title_overlay: $('ed-title-ov').checked, subtitle_on: $('ed-subs').checked,
     caption_style_id: ED.styleId, caption_overrides: ED.overrides,
-    format: ED.format, face_tracking: $('ed-face').checked, gaming_split: gcSplit(), gaming_crop: ED.gamingCrop,
+    format: ED.format, face_tracking: $('ed-face').checked, object_tracking: $('ed-object').checked,
+    gaming_split: gcSplit(), gaming_crop: ED.gamingCrop,
     hook_clip_on: $('ed-hook-clip').checked, peak_s: ED.peak, format_options: ED.formatOptions,
     start_s: ED.start_s, end_s: ED.end_s,
     segments: edIsCompiled() ? ED.segments : [],

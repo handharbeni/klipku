@@ -65,7 +65,7 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 - **Mode Hook 5 Detik di Depan** — Taruh 5 detik momen paling klimaks/viral di awal klip, lalu otomatis sambung ke momen sebelumnya (mis. 5 dtk momen heboh + 25 dtk cerita sebelum kejadian) supaya penonton langsung berhenti scroll.
 - **Perpanjang / Pangkas Durasi di Editor (Semua Mode)** — Merasa potongan AI kurang panjang atau terlalu cepat selesai? Di Editor kamu bisa langsung tambah/kurangi awal & akhir klip (`±2s`, `±5s`, `±10s`, atau dari posisi video), atau atur tiap potongan kompilasi dengan subtitle & preview yang otomatis ikut sinkron.
 - **Transkrip Online Super Cepat atau 100% Offline** — Pakai **Groq Whisper** (gratis & kencang) atau jalankan **Faster-Whisper offline** langsung di CPU laptop tanpa internet dan tanpa API key.
-- **5 Format Klip + Smart Face Tracking** — Aktif/nonaktifkan pelacakan wajah otomatis; framing mengikuti wajah pembicara dan membagi layar atas-bawah untuk shot 2 orang (podcast/wawancara).
+- **5 Format Klip + Smart Face/Object Tracking** — Di Face 9:16 dan Square, pilih pelacakan wajah atau objek visual utama; framing mengikuti target per shot dan mode objek memilih satu klip terbaik per produk. Face 9:16 tetap mendukung layout dua orang (podcast/wawancara).
 - **Mode Gaming: Auto Facecam & Crop Manual + Live Preview** — Deteksi kotak webcam otomatis *atau* pilih sendiri area **Facecam (atas)** dan **Gameplay (bawah)** dengan kotak geser/resize interaktif, rasio anti-gepeng, plus 1 klik terapkan ke semua klip dalam satu sesi.
 - **Caption Editor Word-by-Word** — 6 preset gaya caption siap pakai + buat preset warna/font/posisi sendiri, koreksi kata yang salah ketik, overlay judul hook di 3 detik awal, label/tautan produk sebagai overlay, serta watermark logo/teks opsional.
 - **Aman & Praktis** — Semua proses render berjalan lokal dengan FFmpeg. API key disimpan aman di **Keychain (macOS) / Credential Manager (Windows)**, bukan di file teks. Update `yt-dlp` dan auto-update Klipku bisa langsung dari dalam Pengaturan.
@@ -107,7 +107,7 @@ Meta Graph API tidak menyediakan pembuatan posting untuk profil pribadi, termasu
 | **Face 9:16** | `9:16` | Podcast, talking head, wawancara. Otomatis mengikuti wajah, membagi 2 orang atas-bawah, atau Fit/Fill manual. |
 | **Gaming** | `9:16` | Live stream / gameplay. Facecam di atas/bawah (`25%–60%`), gameplay penuh/crop. Bisa **Face Track otomatis** atau **Crop Manual**. |
 | **Blur BG** | `9:16` | Video presentasi / sinematik yang ingin tetap tampil utuh dengan latar belakang blur atau warna solid. |
-| **Square** | `1:1` | Feed Instagram, Facebook, atau LinkedIn dengan auto face tracking atau Fit/Fill. |
+| **Square** | `1:1` | Feed Instagram, Facebook, atau LinkedIn dengan auto face/object tracking atau Fit/Fill. |
 | **Landscape** | `16:9` | Highlight YouTube biasa atau kompilasi video horizontal. |
 
 Resolusi output tersedia mulai dari **720p**, **1080p**, **2K**, hingga **4K**.
@@ -188,7 +188,7 @@ Klipku dibagikan gratis untuk siapa pun yang terbantu. Kalau aplikasi ini berman
 
 Klipku dibangun dengan arsitektur ringan tanpa framework berat:
 - **`electron/`** — Proses utama Electron + bridge IPC aman (`contextIsolation: true`).
-- **`backend/`** — Server lokal FastAPI (`127.0.0.1` + token acak per sesi), SQLite (`klipku.db`), pipeline `fetch → transcribe → detect → tracking → render` dengan `yt-dlp`, `faster-whisper`, OpenCV YuNet, dan FFmpeg/libass.
+- **`backend/`** — Server lokal FastAPI (`127.0.0.1` + token acak per sesi), SQLite (`klipku.db`), pipeline `fetch → transcribe → detect → tracking → render` dengan `yt-dlp`, `faster-whisper`, OpenCV YuNet/saliency, dan FFmpeg/libass.
 - **`ui/`** — Antarmuka Vanilla HTML/CSS/JS bergaya *frosted glass*.
 - **`scripts/fetch-engine.ps1`** (Windows) / **`scripts/fetch-engine.sh`** (macOS) & **`.github/workflows/build.yml`** — Menyiapkan bundle Python, FFmpeg, Deno, model YuNet, font Google OFL, menjalankan smoke test, lalu membangun installer NSIS Windows x64 (`npm run dist`) atau DMG + ZIP macOS (`npm run dist:mac`).
 

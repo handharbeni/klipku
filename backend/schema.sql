@@ -115,6 +115,7 @@ CREATE TABLE clips (
   format        TEXT NOT NULL DEFAULT 'face916'
     CHECK (format IN ('face916','blurbg916','square','landscape','gaming916')),
   face_tracking INTEGER NOT NULL DEFAULT 1 CHECK (face_tracking IN (0,1)),
+  object_tracking INTEGER NOT NULL DEFAULT 0 CHECK (object_tracking IN (0,1)),
   subtitle_on   INTEGER NOT NULL DEFAULT 1 CHECK (subtitle_on IN (0,1)),
   title_overlay INTEGER NOT NULL DEFAULT 0 CHECK (title_overlay IN (0,1)), -- judul hook tampil 3 dtk pertama
   hook_clip_on  INTEGER NOT NULL DEFAULT 0 CHECK (hook_clip_on IN (0,1)),  -- 5 dtk momen viral di depan, lalu cerita sebelumnya

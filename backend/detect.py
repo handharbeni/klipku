@@ -114,6 +114,16 @@ def parse_json(text):
     return json.loads(text[i:j + 1])
 
 
+def _product_key(value):
+    if not isinstance(value, str):
+        return None
+    value = value.strip().casefold()
+    if value in ("", "none", "null", "n/a", "tidak ada", "bukan produk"):
+        return None
+    key = re.sub(r"[^\w]+", " ", value, flags=re.UNICODE).strip(" _")
+    return key or None
+
+
 class AuthError(RuntimeError):
     """Key ditolak: tidak ada gunanya mencoba bagian transkrip berikutnya."""
 
@@ -335,7 +345,7 @@ def _brief_text(prompt, include_brief, exclude_brief):
 
 def detect(transcript, total_dur, clip_count, clip_duration, provider, model, key, job, emit,
            heatmap=None, prompt=None, compile_mode=False, include_brief=None, exclude_brief=None,
-           clip_mode="count", product_hint=None):
+           clip_mode="count", product_hint=None, object_tracking=False):
     if not key:
         raise RuntimeError(f"API key {PROVIDERS[provider]['label']} belum diisi. Buka Pengaturan.")
     units = build_units(transcript["words"])
@@ -358,6 +368,14 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
     lo, hi = DURATIONS.get(clip_duration, DURATIONS["30-60"])
     per_win = max(2, math.ceil(clip_count * 1.5 / len(wins)) + 1)
     sys_prompt = SYSTEM
+    if object_tracking:
+        sys_prompt += (
+            "\n\nMODE PRODUCT TRACKING: untuk setiap klip yang membahas produk, tambahkan field "
+            '"product" berisi nama merek + model/jenis produk yang kanonik; gunakan null jika tidak '
+            "ada produk yang jelas. Jika produk yang sama muncul di beberapa momen atau jendela "
+            "transkrip, pilih hanya satu klip terbaik untuk produk tersebut. Jangan menganggap "
+            "manfaat berbeda dari produk yang sama sebagai produk berbeda."
+        )
     brief = _brief_text(prompt, include_brief, exclude_brief)
     if clip_mode == "all":
         sys_prompt += (
@@ -442,14 +460,23 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
                 "score_total": total,
                 "hook_title": (c.get("title") or units[a]["text"])[:80].strip(),
                 "reason": (c.get("reason") or "")[:300],
+                "product_key": _product_key(c.get("product")) if object_tracking else None,
                 "segments": [],
             })
     emit("progress", stage="detect", pct=100)
     cands.sort(key=lambda c: c["score_total"], reverse=True)
     chosen = []
+    chosen_products = set()
+    duplicate_products = 0
     for c in cands:
+        product_key = c.get("product_key")
+        if object_tracking and product_key and product_key in chosen_products:
+            duplicate_products += 1
+            continue
         if all(c["end_s"] <= o["start_s"] or c["start_s"] >= o["end_s"] for o in chosen):
             chosen.append(c)
+            if object_tracking and product_key:
+                chosen_products.add(product_key)
         if clip_mode != "all" and len(chosen) >= clip_count:
             break
     if not chosen:
@@ -459,6 +486,10 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
         raise RuntimeError("AI tidak menemukan momen yang cocok. Coba durasi klip lain, deskripsi lain, atau model lain.")
     if failed:
         emit("log", text=f"{len(failed)} dari {len(wins)} bagian transkrip dilewati karena error AI.")
+    if duplicate_products:
+        emit("log", text=f"{duplicate_products} klip dilewati karena membahas produk yang sama.")
+    for clip in chosen:
+        clip.pop("product_key", None)
     return chosen
 
 

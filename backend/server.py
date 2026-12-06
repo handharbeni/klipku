@@ -738,6 +738,7 @@ class SessionIn(BaseModel):
     clip_duration: str | None = None
     format: Format | None = None
     face_tracking: bool = True
+    object_tracking: bool = False
     resolution: Resolution | None = None
     subtitle_on: bool = True
     subtitle_lang: str | None = None
@@ -878,6 +879,8 @@ def create_session(body: SessionIn):
         raise HTTPException(400, "Label/caption produk maksimal 1.000 karakter")
     if body.format and body.format not in FORMATS:
         raise HTTPException(400, "format tidak dikenal")
+    if body.object_tracking and (body.format or "face916") not in {"face916", "square"}:
+        raise HTTPException(400, "Smart product/object tracking tersedia untuk format Face 9:16 dan Square")
     if body.clip_duration and body.clip_duration not in CLIP_DURATIONS:
         raise HTTPException(400, "durasi klip tidak dikenal")
     if body.subtitle_lang is not None and body.subtitle_lang.strip().lower() not in SUBTITLE_LANGS:
@@ -944,12 +947,17 @@ def get_session(sid: str):
         c["tracking"] = None
         if t:
             a = json.loads(t["path"])
-            c["tracking"] = {
-                "shots": len(a["shots"]),
-                "dual_shots": sum(1 for sh in a["shots"] if len(sh["tracks"]) >= 2),
-                "face_shots": sum(1 for sh in a["shots"] if sh["tracks"]),
-                "facecam": bool(a.get("facecam")),
-            }
+            mode = a.get("tracking_mode", "face")
+            expected_mode = "object" if c.get("object_tracking") else "face"
+            if mode == expected_mode:
+                c["tracking"] = {
+                    "shots": len(a["shots"]),
+                    "dual_shots": sum(1 for sh in a["shots"] if len(sh["tracks"]) >= 2),
+                    "face_shots": sum(1 for sh in a["shots"] if sh["tracks"]),
+                    "object_shots": sum(1 for sh in a["shots"] if sh["tracks"]),
+                    "tracking_mode": mode,
+                    "facecam": bool(a.get("facecam")),
+                }
     s["result_dir"] = str(pipeline.result_dir(s))
     return s
 
@@ -1170,6 +1178,7 @@ class ClipPatch(BaseModel):
     segments: list[dict] | None = None
     hook_title: str | None = None
     face_tracking: bool | None = None
+    object_tracking: bool | None = None
     format: Format | None = None
     subtitle_on: bool | None = None
     resolution: Resolution | None = None
@@ -1412,6 +1421,14 @@ def patch_clip(cid: str, body: ClipPatch):
         data["subtitle_on"] = 1 if data["subtitle_on"] else 0
     if "face_tracking" in data:
         data["face_tracking"] = 1 if data["face_tracking"] else 0
+        if data["face_tracking"]:
+            data["object_tracking"] = 0
+    if "object_tracking" in data:
+        if data["object_tracking"] and data.get("format", c["format"]) not in {"face916", "square"}:
+            raise HTTPException(400, "Smart product/object tracking tersedia untuk format Face 9:16 dan Square")
+        data["object_tracking"] = 1 if data["object_tracking"] else 0
+        if data["object_tracking"]:
+            data["face_tracking"] = 0
     if "title_overlay" in data:
         data["title_overlay"] = 1 if data["title_overlay"] else 0
     if "hook_clip_on" in data:
@@ -1469,6 +1486,7 @@ def patch_clip(cid: str, body: ClipPatch):
 class LayoutIn(BaseModel):
     format: Format
     face_tracking: bool
+    object_tracking: bool = False
     gaming_split: GamingSplit = 0.40
     gaming_crop: dict = Field(default_factory=dict)
     format_options: dict[Format, FramingIn] = Field(default_factory=dict)
@@ -1488,15 +1506,19 @@ def clip_layout(cid: str, body: LayoutIn):
                  "WHERE c.id=?", (cid,))
     if not row:
         raise HTTPException(404, "klip tidak ada")
+    if body.object_tracking and body.format not in {"face916", "square"}:
+        raise HTTPException(400, "Smart product/object tracking tersedia untuk format Face 9:16 dan Square")
     sw, sh = row["width"], row["height"]
     if not sw or not sh:
         raise HTTPException(409, "Ukuran video sumber belum tersedia")
     draft = {**row, **body.model_dump(), "segments": json.dumps(_clean_segments(body.segments, row["duration_s"]))}
-    tracked = (body.face_tracking and body.format in pipeline.TRACKED
+    object_tracking = body.object_tracking and body.format in {"face916", "square"}
+    tracked = ((body.face_tracking or object_tracking) and body.format in pipeline.TRACKED
                and not (body.format == "gaming916" and body.gaming_crop.get("mode") == "manual"))
     analysis = None
     if tracked and row["analysis"] and clip_segments(draft, row["duration_s"]) == clip_segments(row, row["duration_s"]):
-        analysis = pipeline.read_tracking_cache(row["analysis"], body.format, clip_segments(draft, row["duration_s"]))
+        analysis = pipeline.read_tracking_cache(row["analysis"], body.format, clip_segments(draft, row["duration_s"]),
+                                                "object" if object_tracking else "face")
     W, H = out_size(body.format, row["resolution"])
     return {"width": W, "height": H, "source_width": sw, "source_height": sh,
             "provisional": tracked and analysis is None,
@@ -1514,8 +1536,8 @@ PREVIEW_ANALYSIS_MAX_SEGMENTS = 12
 PREVIEW_ANALYSIS_TIMEOUT_S = 12.0
 
 
-def _preview_analysis(src: Path, info: dict, segs: list[tuple[float, float]]) -> dict | None:
-    """Run bounded on-demand face/shot analysis for an eligible draft timeline without touching DB."""
+def _preview_analysis(src: Path, info: dict, segs: list[tuple[float, float]], tracking_mode="face") -> dict | None:
+    """Run bounded on-demand tracking analysis for an eligible draft timeline without touching DB."""
     from proc import Cancelled, Job
 
     total_s = sum(max(0.0, se - ss) for ss, se in segs)
@@ -1526,10 +1548,11 @@ def _preview_analysis(src: Path, info: dict, segs: list[tuple[float, float]]) ->
     timer.daemon = True
     timer.start()
     try:
-        return pipeline.analyze_segments(src, info["width"], info["height"], info.get("fps") or 30.0, segs, job)
+        return pipeline.analyze_segments(src, info["width"], info["height"], info.get("fps") or 30.0, segs, job,
+                                        tracking_mode=tracking_mode)
     except (Cancelled, OSError, RuntimeError, ImportError, ValueError):
         return None
-    except Exception:  # noqa: BLE001  OpenCV/YuNet failure falls back to provisional framing
+    except Exception:  # noqa: BLE001  OpenCV tracking failure falls back to provisional framing
         return None
     finally:
         timer.cancel()
@@ -1545,6 +1568,8 @@ def clip_preview(cid: str, body: PreviewIn):
                  "LEFT JOIN transcripts tr ON tr.session_id=c.session_id WHERE c.id=?", (cid,))
     if not row:
         raise HTTPException(404, "klip tidak ada")
+    if body.object_tracking and body.format not in {"face916", "square"}:
+        raise HTTPException(400, "Smart product/object tracking tersedia untuk format Face 9:16 dan Square")
     src = Path(row["source_path"] or "")
     if not src.is_file():
         raise HTTPException(404, "Video sumber sudah tidak tersedia")
@@ -1571,9 +1596,10 @@ def clip_preview(cid: str, body: PreviewIn):
         analysis = None
         gc_mode = json.loads(draft.get("gaming_crop") or "{}").get("mode")
         framing = json.loads(draft.get("format_options") or "{}").get(draft["format"]) or {}
+        object_tracking = bool(draft.get("object_tracking")) and draft["format"] in {"face916", "square"}
         tracked = (
             draft["format"] in pipeline.TRACKED
-            and bool(draft["face_tracking"])
+            and (bool(draft["face_tracking"]) or object_tracking)
             and (
                 gc_mode != "manual"
                 if draft["format"] == "gaming916"
@@ -1584,9 +1610,10 @@ def clip_preview(cid: str, body: PreviewIn):
         if (tracked and row["analysis"] and
                 (info["width"], info["height"]) == (row["width"], row["height"]) and
                 segs == clip_segments(row, duration)):
-            analysis = pipeline.read_tracking_cache(row["analysis"], draft["format"], segs)
+            analysis = pipeline.read_tracking_cache(row["analysis"], draft["format"], segs,
+                                                    "object" if object_tracking else "face")
         if tracked and analysis is None:
-            analysis = _preview_analysis(src, info, segs)
+            analysis = _preview_analysis(src, info, segs, "object" if object_tracking else "face")
         with TemporaryDirectory(prefix="klipku-preview-") as tmp:
             image = render_preview(src, info["width"], info["height"], draft, json.loads(row["words"] or "[]"),
                                    body.timestamp, Path(tmp), Job(), styles.get(draft["caption_style_id"]),
