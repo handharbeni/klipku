@@ -175,9 +175,13 @@ def download(url: str, work: Path, resolution: str, job, emit, language: str | N
         "no_warnings": True,
         "noprogress": True,
         "progress_hooks": [hook],
-        "socket_timeout": 30,
-        "retries": 3,
-        "overwrites": True,
+        "socket_timeout": 45,
+        "retries": 10,
+        "fragment_retries": 10,
+        "file_access_retries": 5,
+        "concurrent_fragment_downloads": 4,
+        "continuedl": True,
+        "overwrites": False,
     }
     legacy_cookies = cookies_path or work.parent.parent / "cookies.txt"
     if cookies_mode == "file" and cookies_file and cookies_file.is_file():

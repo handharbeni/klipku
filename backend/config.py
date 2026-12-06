@@ -48,3 +48,39 @@ PROVIDERS = {
 GROQ_STT_MODEL = "whisper-large-v3-turbo"
 GITHUB_REPO = "creative273/klipku"
 SHELL_VERSION = os.environ.get("KLIPKU_SHELL_VERSION", "").strip()
+API_USER_AGENT = "Klipku/2.1 (+https://github.com/creative273/klipku)"
+
+
+def api_headers(provider: str, key: str) -> dict[str, str]:
+    """Header standar untuk API AI (hindari blokir Cloudflare 1010 pada default python-httpx)."""
+    h = {
+        "Authorization": f"Bearer {key}",
+        "User-Agent": API_USER_AGENT,
+        "Accept": "application/json",
+    }
+    if provider == "openrouter":
+        h["X-Title"] = "Klipku"
+    return h
+
+
+def explain_auth_error(label: str, status_code: int, text: str = "") -> str:
+    """Pesan error ramah untuk HTTP 401/403 (termasuk blokir Cloudflare/VPN/wilayah)."""
+    low = (text or "").lower()
+    if status_code == 401:
+        return f"API key {label} salah atau kedaluwarsa (HTTP 401). Cek ulang key di Pengaturan."
+    if status_code == 403:
+        if any(k in low for k in ("1010", "cloudflare", "<html", "<!doctype", "access denied", "blocked", "country", "region", "unsupported_region")):
+            return (
+                f"{label} diblokir oleh Cloudflare/jaringan (HTTP 403). "
+                "Coba matikan VPN/WARP, ganti jaringan/hotspot HP, atau pakai Gemini gratis."
+            )
+        detail = ""
+        try:
+            import json as _json
+            err = _json.loads(text).get("error")
+            detail = (err.get("message") if isinstance(err, dict) else str(err or "")).strip()[:160]
+        except Exception:  # noqa: BLE001
+            detail = (text or "").strip()[:140]
+        return f"Ditolak {label} (HTTP 403){': ' + detail if detail else ' — cek izin API key / status akun atau coba Gemini gratis.'}"
+    return f"Ditolak (HTTP {status_code})"
+

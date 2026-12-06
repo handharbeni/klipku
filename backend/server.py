@@ -43,7 +43,7 @@ from variants import Format, Resolution, router as export_router  # noqa: E402
 from config import COOKIES_FILE, DENO, FFMPEG, GITHUB_REPO, PROVIDERS, SHELL_VERSION, TOKEN, YUNET  # noqa: E402
 from server_util import first_line, run  # noqa: E402
 
-VERSION = "2.1.3"
+VERSION = "2.1.4"
 app = FastAPI(title="Klipku backend", version=VERSION)
 app.include_router(export_router)
 app.add_middleware(
@@ -450,11 +450,16 @@ def list_provider_models(provider: str):
     if not k:
         return {"ok": False, "models": defaults, "source": "default", "message": "Key belum diisi"}
     try:
-        r = httpx.get(PROVIDERS[provider]["base"] + "/models", headers={"Authorization": f"Bearer {k}"}, timeout=20)
+        r = httpx.get(
+            PROVIDERS[provider]["base"] + "/models",
+            headers=config.api_headers(provider, k),
+            timeout=20,
+        )
     except httpx.HTTPError as e:
         return {"ok": False, "models": defaults, "source": "default", "message": f"Tidak bisa terhubung: {e}"}
     if r.status_code != 200:
-        return {"ok": False, "models": defaults, "source": "default", "message": f"Ditolak (HTTP {r.status_code})"}
+        msg = config.explain_auth_error(PROVIDERS[provider]["label"], r.status_code, r.text)
+        return {"ok": False, "models": defaults, "source": "default", "message": msg}
     try:
         payload = r.json()
         items = payload.get("data") if isinstance(payload, dict) else []
@@ -473,12 +478,16 @@ def test_key(provider: str):
     if not k:
         return {"ok": False, "message": "Key belum diisi"}
     try:
-        r = httpx.get(PROVIDERS[provider]["base"] + "/models", headers={"Authorization": f"Bearer {k}"}, timeout=20)
+        r = httpx.get(
+            PROVIDERS[provider]["base"] + "/models",
+            headers=config.api_headers(provider, k),
+            timeout=20,
+        )
     except httpx.HTTPError as e:
         return {"ok": False, "message": f"Tidak bisa terhubung: {e}"}
     if r.status_code == 200:
         return {"ok": True, "message": "Key valid"}
-    return {"ok": False, "message": f"Ditolak (HTTP {r.status_code})"}
+    return {"ok": False, "message": config.explain_auth_error(PROVIDERS[provider]["label"], r.status_code, r.text)}
 
 
 # ---------- sesi & klip ----------

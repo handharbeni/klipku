@@ -139,9 +139,8 @@ def chat(provider, model, key, system, user, job, json_mode=True, max_tokens=Non
     if provider == "groq" and model.startswith("openai/gpt-oss"):
         # model reasoning: jatah token habis untuk berpikir -> jawaban kosong. Pendekkan.
         body["reasoning_effort"] = "low"
-    headers = {"Authorization": f"Bearer {key}"}
-    if provider == "openrouter":
-        headers["X-Title"] = "Klipku"
+    from config import api_headers, explain_auth_error
+    headers = api_headers(provider, key)
     empty_retry = True
     for attempt in range(5):
         job.check()
@@ -152,7 +151,7 @@ def chat(provider, model, key, system, user, job, json_mode=True, max_tokens=Non
             time.sleep(min(max(wait, 2), 65))
             continue
         if r.status_code in (401, 403):
-            raise AuthError(f"API key {p['label']} ditolak. Cek di Pengaturan.")
+            raise AuthError(explain_auth_error(p["label"], r.status_code, r.text))
         if r.status_code == 400 and json_mode and any(
                 k in r.text for k in ("json_validate_failed", "response_format", "failed_generation")):
             # mode JSON ditolak / jawaban kosong: ulangi tanpa mode JSON, JSON dibaca manual

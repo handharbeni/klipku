@@ -29,13 +29,15 @@ def groq_chunk(path: Path, key: str, language, job) -> dict:
     }
     if language in ("id", "en"):
         data["language"] = language
+    from config import api_headers, explain_auth_error
     url = PROVIDERS["groq"]["base"] + "/audio/transcriptions"
+    headers = api_headers("groq", key)
     for attempt in range(4):
         job.check()
         with open(path, "rb") as f:
             r = httpx.post(
                 url,
-                headers={"Authorization": f"Bearer {key}"},
+                headers=headers,
                 data=data,
                 files={"file": (path.name, f, "audio/mpeg")},
                 timeout=httpx.Timeout(300, connect=20),
@@ -44,8 +46,8 @@ def groq_chunk(path: Path, key: str, language, job) -> dict:
             wait = float(r.headers.get("retry-after", "10") or 10)
             time.sleep(min(wait, 60))
             continue
-        if r.status_code == 401:
-            raise RuntimeError("API key Groq salah atau kedaluwarsa. Cek di Pengaturan.")
+        if r.status_code in (401, 403):
+            raise RuntimeError(explain_auth_error("Groq", r.status_code, r.text))
         if r.status_code >= 400:
             raise RuntimeError(f"Transkrip Groq gagal (HTTP {r.status_code}): {r.text[:300]}")
         return r.json()
