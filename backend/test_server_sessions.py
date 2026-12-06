@@ -88,3 +88,38 @@ def test_create_session_rejects_niche_without_scheduled_platform(monkeypatch):
         assert "slot jadwal" in exc.detail
     else:
         raise AssertionError("niche must have at least one configured posting slot")
+
+
+def test_check_duplicate_sources_matches_single_and_multi_source_sessions(monkeypatch):
+    rows = [
+        {
+            "id": "session-one",
+            "title": "Video satu",
+            "source_url": "https://example.com/one",
+            "source_path": None,
+            "opts": '{"sources":[{"url":"https://example.com/two"}]}',
+            "created_at": "2026-01-02T00:00:00Z",
+        },
+        {
+            "id": "session-file",
+            "title": "File lokal",
+            "source_url": None,
+            "source_path": "/videos/source.mp4",
+            "opts": "{}",
+            "created_at": "2026-01-01T00:00:00Z",
+        },
+    ]
+    monkeypatch.setattr(server.db, "all_", lambda *_args, **_kwargs: rows)
+    body = server.DuplicateCheckIn(sources=[
+        server.SourceIn(url=" https://example.com/two "),
+        server.SourceIn(file_path="/videos/source.mp4"),
+        server.SourceIn(url="https://example.com/new"),
+    ])
+
+    result = server.check_duplicate_sources(body)
+
+    assert [item["session_id"] for item in result["duplicates"]] == ["session-one", "session-file"]
+    assert [item["source"] for item in result["duplicates"]] == [
+        "https://example.com/two",
+        "/videos/source.mp4",
+    ]

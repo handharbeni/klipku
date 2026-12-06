@@ -194,7 +194,7 @@ function updateMultilinkUi() {
 }
 
 function sourceList() {
-  const urls = $('url').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((url) => ({ url }));
+  const urls = parseUrlLines().map((url) => ({ url }));
   return [...urls, ...filePaths.map((file_path) => ({ file_path }))];
 }
 
@@ -375,8 +375,21 @@ $('run').onclick = async () => {
   if (sources.length > 10) return toast('Maksimal 10 sumber video dalam satu sesi.', true);
   const nicheId = $('video-niche').value;
   if (!nicheId) return toast('Pilih niche sebelum membuat video.', true);
+  submitting = true;
   $('run').disabled = true;
   try {
+    const { duplicates } = await api('/sessions/check-duplicates', { method: 'POST', body: { sources } });
+    if (duplicates.length) {
+      const details = duplicates.slice(0, 5).map((item) => {
+        const label = (item.title || item.source || 'Video').replace(/\s+/g, ' ').slice(0, 100);
+        const date = item.created_at
+          ? new Date(item.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+          : '';
+        return `• ${label}${date ? ` · ${date}` : ''}`;
+      });
+      if (duplicates.length > details.length) details.push(`• dan ${duplicates.length - details.length} sumber lainnya`);
+      if (!confirm(`Sebagian sumber ini sudah pernah dibuatkan klip. Tetap lanjut membuat klip baru?\n\n${details.join('\n')}`)) return;
+    }
     const compile = manualCompileMode || sources.length > 1;
     const s = await api('/sessions', {
       method: 'POST',

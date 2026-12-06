@@ -20,6 +20,22 @@ def test_next_slot_returns_none_without_configured_weekly_slot():
     assert scheduling.next_slot({}, "tiktok", now_local=datetime(2026, 1, 5, 8, 0)) is None
 
 
+def test_next_slot_supports_multiple_posts_on_the_same_day():
+    schedules = {"instagram": [
+        {"day": 0, "time": "09:00"},
+        {"day": 0, "time": "18:00"},
+    ]}
+    now = datetime(2026, 1, 5, 8, 0)
+
+    first = scheduling.next_slot(schedules, "instagram", now_local=now)
+    second = scheduling.next_slot(schedules, "instagram", now_local=now, occupied=[first])
+
+    first_local = datetime.fromisoformat(first.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+    second_local = datetime.fromisoformat(second.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+    assert first_local == datetime(2026, 1, 5, 9, 0)
+    assert second_local == datetime(2026, 1, 5, 18, 0)
+
+
 def test_schedule_clip_assigns_platform_slots_once(monkeypatch):
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row

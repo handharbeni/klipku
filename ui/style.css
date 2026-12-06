@@ -1031,15 +1031,16 @@ button.xs { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
 .kanban-lane-head h2 { font-size: 15px; margin: 0; }
 .kanban-count { min-width: 25px; padding: 2px 7px; border-radius: 20px; text-align: center; color: var(--accent); background: var(--accent-soft); font-size: 12px; }
 .kanban-lane > .kanban-card + .kanban-card { margin-top: 10px; }
-.kanban-card { padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); box-shadow: var(--specular); }
+.kanban-card { display: grid; align-content: start; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); box-shadow: var(--specular); }
 .kanban-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: rgba(6, 10, 18, 0.65); }
 .kanban-no-thumb { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
-.kanban-card-meta { display: grid; gap: 4px; margin: 9px 0; }
-.kanban-card-title { overflow-wrap: anywhere; }
-.kanban-card-meta .hint { font-size: 11px; overflow-wrap: anywhere; }
-.kanban-social { border-top: 1px solid var(--line); padding-top: 8px; }
-.kanban-caption, .kanban-hashtags { margin: 0 0 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.kanban-hashtags { color: var(--accent); }
+.kanban-card-meta { display: grid; gap: 5px; }
+.kanban-card-title { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.kanban-card-meta .hint { font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.kanban-social { border-top: 1px solid var(--line); padding-top: 9px; }
+.kanban-caption, .kanban-hashtags { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 8px; font-size: 12px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.kanban-caption { -webkit-line-clamp: 4; }
+.kanban-hashtags { color: var(--accent); -webkit-line-clamp: 2; }
 .kanban-platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; padding: 9px 0; border-top: 1px solid var(--line); }
 .kanban-platforms > .hint { grid-column: 1 / -1; font-size: 11px; }
 .platform-check { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
@@ -1049,7 +1050,7 @@ button.xs { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
 .kanban-niche { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
 .kanban-niche select { width: 100%; padding: 7px 9px; font-size: 12px; }
 .kanban-schedules { display: grid; gap: 5px; border-top: 1px solid var(--line); padding: 8px 0; font-size: 11px; }
-.kanban-schedule-row { color: var(--text); }
+.kanban-schedule-row { padding: 5px 7px; border-radius: 7px; background: var(--glass-input); color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
 .kanban-schedules small { margin-top: 2px; }
 
 @media (max-width: 760px) {

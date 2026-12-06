@@ -752,6 +752,10 @@ class SessionIn(BaseModel):
     compile_mode: bool = False
 
 
+class DuplicateCheckIn(BaseModel):
+    sources: list[SourceIn] = Field(default_factory=list)
+
+
 FORMATS = {"face916", "blurbg916", "square", "landscape", "gaming916"}
 CLIP_DURATIONS = {"30", "60", "90", "30-60", "60-90"}
 SUBTITLE_LANGS = {"", "id", "en", "ms", "ja", "ko"}
@@ -777,6 +781,56 @@ def _parse_session_urls(url: str | None, urls: list[str] | None) -> list[str]:
             seen.add(s)
             out.append(s)
     return out
+
+
+def _source_identity(source: dict):
+    if source.get("url"):
+        return "url", source["url"].strip()
+    if source.get("file_path"):
+        try:
+            path = str(Path(source["file_path"]).expanduser().resolve())
+        except (OSError, RuntimeError):
+            path = source["file_path"].strip()
+        return "file_path", path
+    return None
+
+
+@app.post("/sessions/check-duplicates")
+def check_duplicate_sources(body: DuplicateCheckIn):
+    sources = []
+    for source in body.sources:
+        if bool(source.url) == bool(source.file_path):
+            raise HTTPException(400, "Setiap sumber harus berisi satu link atau satu file lokal")
+        sources.append({"url": source.url.strip() if source.url else None, "file_path": source.file_path})
+    if not sources:
+        return {"duplicates": []}
+
+    identities = {_source_identity(source): source for source in sources}
+    matches = {}
+    rows = db.all_(
+        "SELECT s.id, s.title, s.source_url, s.source_path, s.opts, s.created_at "
+        "FROM sessions s WHERE EXISTS (SELECT 1 FROM clips c WHERE c.session_id=s.id) "
+        "ORDER BY s.created_at DESC"
+    )
+    for row in rows:
+        previous_sources = [{"url": row["source_url"], "file_path": row["source_path"]}]
+        try:
+            options = json.loads(row.get("opts") or "{}")
+        except (TypeError, ValueError):
+            options = {}
+        previous_sources.extend(options.get("sources") or [])
+        previous_sources.extend({"url": url} for url in options.get("urls") or [])
+        for previous in previous_sources:
+            identity = _source_identity(previous)
+            source = identities.get(identity)
+            if identity and source and identity not in matches:
+                matches[identity] = {
+                    "source": source["url"] or source["file_path"],
+                    "session_id": row["id"],
+                    "title": row["title"],
+                    "created_at": row["created_at"],
+                }
+    return {"duplicates": list(matches.values())}
 
 
 @app.post("/sessions")
