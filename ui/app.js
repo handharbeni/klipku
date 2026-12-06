@@ -279,19 +279,24 @@ function updateMoreSummary() {
   $('compile-mode').checked = compile;
   $('compile-mode').disabled = multiSource || multi;
   $('count').disabled = compile;
+  const countValue = $('count').value;
   $('compile-hint').textContent = multiSource
     ? 'Momen terbaik dari tiap sumber akan dijahit jadi 1 klip.'
     : multi
-    ? `Multi-Link aktif (${links.length} video): momen terbaik tiap video digabung jadi 1 klip.`
-    : compile
+      ? `Multi-Link aktif (${links.length} video): momen terbaik tiap video digabung jadi 1 klip.`
+      : compile
         ? 'Semua potongan yang cocok di seluruh video akan dijahit jadi 1 klip.'
-      : 'Kosongkan untuk cari momen viral otomatis seperti biasa.';
-  const n = Math.max(1, Math.min(10, parseInt($('count').value, 10) || 5));
+        : countValue === '0'
+          ? 'Buat klip terpisah untuk semua poin penting dan produk yang disebut.'
+          : countValue === '-'
+            ? 'Pilih satu klip dengan potensi viral tertinggi.'
+            : 'AI mencari momen viral sesuai jumlah klip yang dipilih.';
+  const countSummary = countValue === '0' ? 'semua momen' : countValue === '-' ? '1 klip viral tertinggi' : `${countValue} klip`;
   const lang = $('lang').value;
   const langTxt = lang === 'id' ? ' · Indonesia' : lang === 'en' ? ' · Inggris' : '';
-  $('more-sum').textContent = `Durasi ${label} · ${multi ? `${links.length} link → 1 klip` : compile ? '1 klip kompilasi' : `${n} klip`} · ${$('res').selectedOptions[0].textContent}${langTxt}`;
+  $('more-sum').textContent = `Durasi ${label} · ${multi ? `${links.length} link → 1 klip` : compile ? '1 klip kompilasi' : countSummary} · ${$('res').selectedOptions[0].textContent}${langTxt}`;
 }
-['count', 'res', 'lang'].forEach((id) => $(id).addEventListener('input', updateMoreSummary));
+['count', 'res', 'lang'].forEach((id) => $(id).addEventListener('change', updateMoreSummary));
 $('compile-mode').addEventListener('change', () => {
   manualCompileMode = $('compile-mode').checked;
   updateMoreSummary();
@@ -391,12 +396,13 @@ $('run').onclick = async () => {
       if (!confirm(`Sebagian sumber ini sudah pernah dibuatkan klip. Tetap lanjut membuat klip baru?\n\n${details.join('\n')}`)) return;
     }
     const compile = manualCompileMode || sources.length > 1;
+    const countValue = $('count').value;
     const s = await api('/sessions', {
       method: 'POST',
       body: {
         niche_id: nicheId,
         sources,
-        clip_count: compile ? 1 : Math.max(1, Math.min(10, parseInt($('count').value, 10) || 5)),
+        clip_count: compile ? 1 : countValue === '-' ? '-' : Number(countValue),
         clip_duration: durChoice.get(),
         format: fmtChoice.get(),
         resolution: $('res').value,
@@ -406,6 +412,7 @@ $('run').onclick = async () => {
         caption_style_id: createStyleId,
         title_overlay: $('title-ov').checked,
         hook_clip_on: $('hook-clip').checked,
+        face_tracking: $('smart-face-tracking').checked,
         include_brief: $('brief-include').value.trim() || null,
         exclude_brief: $('brief-exclude').value.trim() || null,
         promo_text: $('promo-text').value.trim() || null,

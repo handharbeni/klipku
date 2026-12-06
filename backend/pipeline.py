@@ -137,7 +137,16 @@ def create_session(params: dict) -> dict:
     tmode = params.get("transcribe_mode") or st.get("transcribe_mode") or "online"
     if tmode not in ("offline", "online"):
         tmode = "online"
-    clip_count = max(1, min(10, int(params.get("clip_count") or st.get("clip_count") or 5)))
+    requested_count = params.get("clip_count")
+    clip_mode = params.get("clip_mode") or (
+        "all" if requested_count == 0 else "viral" if requested_count == "-" else "count"
+    )
+    if clip_mode not in ("count", "all", "viral"):
+        raise ValueError("Mode jumlah klip tidak dikenal")
+    clip_count = (
+        max(1, min(10, int(requested_count if requested_count is not None else st.get("clip_count") or 5)))
+        if clip_mode == "count" else 1
+    )
     clip_dur = params.get("clip_duration") or st.get("clip_duration") or "30-60"
     if clip_dur not in ("30", "60", "90", "30-60", "60-90"):
         clip_dur = "30-60"
@@ -170,6 +179,8 @@ def create_session(params: dict) -> dict:
         "exclude_brief": (params.get("exclude_brief") or "").strip()[:10000],
         "promo_text": (params.get("promo_text") or "").strip()[:1000],
         "compile_mode": 1 if (params.get("compile_mode") or len(raw_urls) > 1) else 0,
+        "clip_mode": clip_mode,
+        "face_tracking": 1 if params.get("face_tracking", True) else 0,
         "sources": sources,
         "urls": raw_urls if len(raw_urls) > 1 else [],
     }
@@ -188,7 +199,7 @@ def retry(session_id):
     opts = {"format": "face916", "resolution": st["resolution"], "subtitle_on": 1, "subtitle_lang": "",
             "gaming_split": 0.40,
             "caption_style_id": st.get("caption_style_id") or styles.DEFAULT_ID, "title_overlay": 0,
-            "hook_clip_on": 0, "prompt": "", "compile_mode": 0, "urls": [], **opts}
+            "hook_clip_on": 0, "face_tracking": 1, "prompt": "", "compile_mode": 0, "urls": [], **opts}
     # pakai pengaturan terbaru: biasanya user baru memperbaiki key/mode/provider sebelum Coba lagi
     with _jobs_lock:
         if session_id in _jobs:
@@ -492,11 +503,11 @@ def _run_multilink_pipeline(sid, s, opts, work: Path, job: Job, ev):
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     db.exec_(
         "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-        "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (db.new_id(), sid, s["niche_id"], 1, 0.0, round(total_dur, 3), avg_sc, avg_hook, avg_flow, avg_val,
-         0, reason[:300], hook_title, opts["format"], opts["subtitle_on"], opts["gaming_split"],
+         0, reason[:300], hook_title, opts["format"], opts["face_tracking"], opts["subtitle_on"], opts["gaming_split"],
          opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), clip_segs[0]["s"],
          json.dumps(clip_segs, ensure_ascii=False), db.now(), db.now()),
@@ -584,16 +595,17 @@ def _run_pipeline(sid, opts, job: Job):
     found = detect(tr, info["duration"], s["clip_count"], s["clip_duration"],
                    s["provider"], s["model"], keys.get(s["provider"]), job, ev,
                    heatmap=heatmap, prompt=prompt, compile_mode=compile_mode,
-                   include_brief=include_brief, exclude_brief=exclude_brief)
+                   include_brief=include_brief, exclude_brief=exclude_brief,
+                   clip_mode=opts.get("clip_mode", "count"), product_hint=opts.get("promo_text", ""))
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     for rank, c in enumerate(found, 1):
         db.exec_(
             "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-            "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+            "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
             "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (db.new_id(), sid, s["niche_id"], rank, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
-             c["score_value"], c.get("heat_score", 0), c["reason"], c["hook_title"], opts["format"],
+             c["score_value"], c.get("heat_score", 0), c["reason"], c["hook_title"], opts["format"], opts["face_tracking"],
              opts["subtitle_on"], opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"],
              opts["title_overlay"], opts.get("hook_clip_on", 0), c.get("peak_s"),
              json.dumps(c.get("segments") or [], ensure_ascii=False), opts.get("promo_text", ""),
@@ -721,11 +733,11 @@ def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_even
     c = combined[0]
     db.exec_(
         "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-        "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (db.new_id(), sid, session["niche_id"], 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
-         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["subtitle_on"],
+         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["subtitle_on"],
          opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
          opts.get("promo_text", ""), db.now(), db.now()),
@@ -849,11 +861,11 @@ def _run_multi_source_pipeline(sid, session, work, sources, opts, job, emit_even
     c = combined[0]
     db.exec_(
         "INSERT INTO clips(id, session_id, niche_id, rank, start_s, end_s, score_total, score_hook, score_flow, score_value, "
-        "heat_score, reason, hook_title, format, subtitle_on, gaming_split, resolution, status, caption_style_id, "
+        "heat_score, reason, hook_title, format, face_tracking, subtitle_on, gaming_split, resolution, status, caption_style_id, "
         "title_overlay, hook_clip_on, peak_s, segments, promo_text, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (db.new_id(), sid, session["niche_id"], 1, c["start_s"], c["end_s"], c["score_total"], c["score_hook"], c["score_flow"],
-         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["subtitle_on"],
+         c["score_value"], c["heat_score"], c["reason"], c["hook_title"], opts["format"], opts["face_tracking"], opts["subtitle_on"],
          opts["gaming_split"], opts["resolution"], "pending", opts["caption_style_id"], opts["title_overlay"],
          opts.get("hook_clip_on", 0), c["peak_s"], json.dumps(c["segments"], ensure_ascii=False),
          opts.get("promo_text", ""), db.now(), db.now()),

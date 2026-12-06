@@ -46,6 +46,24 @@ def test_create_session_keeps_legacy_url_list_support(monkeypatch):
     ]
 
 
+def test_create_session_accepts_all_and_viral_count_sentinels(monkeypatch):
+    received = []
+    monkeypatch.setattr(server.pipeline, "create_session", lambda params: received.append(params) or {"id": "test"})
+    monkeypatch.setattr(server.db, "one", lambda *_args, **_kwargs: {
+        "id": "niche-test",
+        "platforms": '["youtube"]',
+        "schedules": '{"youtube":[{"day":0,"time":"09:00"}]}',
+    })
+
+    for count in (0, "-"):
+        server.create_session(server.SessionIn(
+            niche_id="niche-test", url="https://example.com/video", clip_count=count, face_tracking=False,
+        ))
+
+    assert [params["clip_count"] for params in received] == [0, "-"]
+    assert all(params["face_tracking"] is False for params in received)
+
+
 def test_publishing_records_platforms_for_rendered_clip(monkeypatch):
     updates = []
     monkeypatch.setattr(server.db, "all_", lambda *_args, **_kwargs: [])

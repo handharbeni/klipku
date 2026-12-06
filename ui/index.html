@@ -104,7 +104,7 @@
           <div class="formats" id="format" role="radiogroup" aria-label="Format klip">
             <button role="radio" data-v="face916" class="on" aria-checked="true">
               <svg viewBox="0 0 64 64" aria-hidden="true"><rect class="fr" x="20" y="4" width="24" height="56" rx="4"/><circle class="hl" cx="32" cy="24" r="7"/><path class="hl" d="M22 44c3-7 17-7 20 0"/></svg>
-              <b>Face 9:16</b><small>Ikut wajah · 2 orang split.</small>
+              <b>Face 9:16</b><small>Smart face tracking · 2 orang split.</small>
             </button>
             <button role="radio" data-v="gaming916" aria-checked="false">
               <svg viewBox="0 0 64 64" aria-hidden="true"><rect class="fr" x="20" y="4" width="24" height="56" rx="4"/><line class="ln" x1="20" y1="26" x2="44" y2="26"/><circle class="hl" cx="32" cy="15" r="5"/><path class="hl" d="M25 46h14M32 39v14"/></svg>
@@ -167,6 +167,7 @@
           <div class="rail-switches">
             <label class="switch" title="Taruh 5 detik momen viral/Most Replayed di awal klip, lalu lanjut ke cerita sebelum momen itu terjadi"><input id="hook-clip" type="checkbox"><span class="sw"></span>Hook 5 detik di depan</label>
             <label class="switch"><input id="title-ov" type="checkbox"><span class="sw"></span>Judul hook di 3 detik awal</label>
+            <label class="switch" title="Ikuti wajah pembicara secara otomatis dan atur ulang framing saat shot berubah"><input id="smart-face-tracking" type="checkbox" checked><span class="sw"></span>Smart face tracking</label>
           </div>
 
           <div class="rail-grid">
@@ -182,7 +183,20 @@
             </div>
             <div>
               <label class="lbl" for="count">Jumlah klip</label>
-              <input id="count" type="number" min="1" max="10" value="5">
+              <select id="count">
+                <option value="1">1 klip</option>
+                <option value="2">2 klip</option>
+                <option value="3">3 klip</option>
+                <option value="4">4 klip</option>
+                <option value="5" selected>5 klip</option>
+                <option value="6">6 klip</option>
+                <option value="7">7 klip</option>
+                <option value="8">8 klip</option>
+                <option value="9">9 klip</option>
+                <option value="10">10 klip</option>
+                <option value="0">0 · Semua momen penting / produk</option>
+                <option value="-">- · Viral tertinggi saja</option>
+              </select>
             </div>
             <div>
               <label class="lbl" for="res">Resolusi</label>

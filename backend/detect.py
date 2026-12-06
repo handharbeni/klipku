@@ -334,7 +334,8 @@ def _brief_text(prompt, include_brief, exclude_brief):
 
 
 def detect(transcript, total_dur, clip_count, clip_duration, provider, model, key, job, emit,
-           heatmap=None, prompt=None, compile_mode=False, include_brief=None, exclude_brief=None):
+           heatmap=None, prompt=None, compile_mode=False, include_brief=None, exclude_brief=None,
+           clip_mode="count", product_hint=None):
     if not key:
         raise RuntimeError(f"API key {PROVIDERS[provider]['label']} belum diisi. Buka Pengaturan.")
     units = build_units(transcript["words"])
@@ -344,14 +345,30 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
     prompt = (prompt or "").strip()[:10000]
     include_brief = (include_brief or "").strip()[:10000]
     exclude_brief = (exclude_brief or "").strip()[:10000]
+    product_hint = (product_hint or "").strip()[:1000]
     if compile_mode:
         return _detect_compile(units, wins, total_dur, clip_duration, provider, model, key, job, emit,
                                heatmap, prompt, include_brief, exclude_brief)
+
+    if clip_mode not in ("count", "all", "viral"):
+        raise ValueError("Mode jumlah klip tidak dikenal")
+    if clip_mode == "viral":
+        clip_count = 1
 
     lo, hi = DURATIONS.get(clip_duration, DURATIONS["30-60"])
     per_win = max(2, math.ceil(clip_count * 1.5 / len(wins)) + 1)
     sys_prompt = SYSTEM
     brief = _brief_text(prompt, include_brief, exclude_brief)
+    if clip_mode == "all":
+        sys_prompt += (
+            "\n\nMODE SEMUA MOMEN: temukan semua poin penting yang berdiri sendiri, tips, cerita, "
+            "kesimpulan, serta setiap produk atau merek yang benar-benar dibahas dalam transkrip. "
+            "Buat satu klip utuh untuk setiap poin atau produk yang berbeda; jangan gabungkan beberapa "
+            "topik menjadi satu klip dan jangan memilih hanya yang paling viral. Abaikan penyebutan "
+            "produk sepintas yang tidak memiliki pembahasan bermakna."
+        )
+        if product_hint:
+            brief = (brief + "\n\nProduk/merek yang dicari: " + product_hint).strip()
     if brief:
         sys_prompt += (
             f"\n\nARAHAN KHUSUS PENGGUNA:\n{brief}\n"
@@ -370,8 +387,13 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
 
         lines = "\n".join(fmt_line(i) for i in idxs)
         focus_line = f"ARAHAN MOMEN:\n{brief}\n" if brief else ""
+        selection = (
+            f"Durasi tiap klip harus {lo}-{hi} detik. Pilih semua momen yang memenuhi kriteria dari bagian ini."
+            if clip_mode == "all"
+            else f"Durasi tiap klip harus {lo}-{hi} detik. Pilih maksimal {per_win} klip terbaik dari bagian ini."
+        )
         user = (
-            f"{focus_line}Durasi tiap klip harus {lo}-{hi} detik. Pilih maksimal {per_win} klip terbaik dari bagian ini.\n"
+            f"{focus_line}{selection}\n"
             f"Nomor baris valid: {idxs[0]} sampai {idxs[-1]}.\n\nTRANSKRIP:\n{lines}"
         )
         emit("progress", stage="detect", pct=round(wi * 100 / len(wins), 1),
@@ -428,7 +450,7 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
     for c in cands:
         if all(c["end_s"] <= o["start_s"] or c["start_s"] >= o["end_s"] for o in chosen):
             chosen.append(c)
-        if len(chosen) >= clip_count:
+        if clip_mode != "all" and len(chosen) >= clip_count:
             break
     if not chosen:
         if failed and len(failed) == len(wins):

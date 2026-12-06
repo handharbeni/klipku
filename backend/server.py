@@ -734,9 +734,10 @@ class SessionIn(BaseModel):
     sources: list[SourceIn] | None = None
     provider: str | None = None
     model: str | None = None
-    clip_count: int | None = None
+    clip_count: int | Literal["-"] | None = None
     clip_duration: str | None = None
     format: Format | None = None
+    face_tracking: bool = True
     resolution: Resolution | None = None
     subtitle_on: bool = True
     subtitle_lang: str | None = None
@@ -881,8 +882,8 @@ def create_session(body: SessionIn):
         raise HTTPException(400, "durasi klip tidak dikenal")
     if body.subtitle_lang is not None and body.subtitle_lang.strip().lower() not in SUBTITLE_LANGS:
         raise HTTPException(400, "bahasa terjemahan subtitle tidak dikenal")
-    if body.clip_count is not None and not 1 <= body.clip_count <= 10:
-        raise HTTPException(400, "Jumlah klip 1 sampai 10")
+    if body.clip_count is not None and body.clip_count != "-" and not 0 <= body.clip_count <= 10:
+        raise HTTPException(400, "Jumlah klip 0 sampai 10 atau -")
     try:
         params = body.model_dump()
         params["niche_id"] = body.niche_id
