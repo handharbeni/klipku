@@ -143,6 +143,15 @@
     <div class="block">
       <h2><span class="num">4</span>Fokus momen AI <span class="hint" style="font-weight:400">(opsional)</span></h2>
       <div class="prompt-box">
+        <label class="switch"><input id="podcast-mode" type="checkbox"><span class="sw"></span>Analisis podcast · ambil poin penting</label>
+        <div id="podcast-options" class="podcast-options hidden">
+          <label class="lbl" for="podcast-focus">Fokus pembicara</label>
+          <select id="podcast-focus">
+            <option value="host">Host terlebih dahulu</option>
+            <option value="everyone">Semua pembicara</option>
+          </select>
+          <p class="hint">Fokus host bersifat perkiraan: transkrip saat ini tidak memisahkan pembicara, jadi AI tidak selalu dapat membedakan host dan tamu.</p>
+        </div>
         <label class="lbl" for="brief-include">Hal yang perlu dicari dan dijadikan klip</label>
         <textarea id="brief-include" rows="4" placeholder="Contoh: tips praktis, momen lucu, atau bagian saat pembicara menjelaskan fitur produk." aria-label="Brief momen yang dicari"></textarea>
         <label class="lbl mt" for="brief-exclude">Hal yang jangan dijadikan klip</label>
@@ -277,6 +286,7 @@
       <details class="log"><summary class="hint">Log teknis</summary><pre id="s-log"></pre></details>
     </div>
 
+    <div id="podcast-summary" class="panel podcast-summary hidden"></div>
     <div class="gallery" id="gallery"></div>
   </section>
 

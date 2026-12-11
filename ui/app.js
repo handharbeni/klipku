@@ -313,6 +313,9 @@ $('compile-mode').addEventListener('change', () => {
   manualCompileMode = $('compile-mode').checked;
   updateMoreSummary();
 });
+$('podcast-mode').addEventListener('change', () => {
+  $('podcast-options').classList.toggle('hidden', !$('podcast-mode').checked);
+});
 
 // ---------- kesiapan + tombol utama ----------
 
@@ -390,6 +393,9 @@ $('run').onclick = async () => {
   const sources = sourceList();
   if (!sources.length) return toast('Tempel link video atau pilih file dulu.', true);
   if (sources.length > 10) return toast('Maksimal 10 sumber video dalam satu sesi.', true);
+  if ($('podcast-mode').checked && sources.length !== 1) {
+    return toast('Mode podcast hanya mendukung satu sumber video per sesi.', true);
+  }
   const nicheId = $('video-niche').value;
   if (!nicheId) return toast('Pilih niche sebelum membuat video.', true);
   submitting = true;
@@ -430,12 +436,17 @@ $('run').onclick = async () => {
         exclude_brief: $('brief-exclude').value.trim() || null,
         promo_text: $('promo-text').value.trim() || null,
         compile_mode: compile,
+        podcast_mode: $('podcast-mode').checked,
+        podcast_focus: $('podcast-focus').value,
       },
     });
     $('url').value = '';
     $('brief-include').value = '';
     $('brief-exclude').value = '';
     $('promo-text').value = '';
+    $('podcast-mode').checked = false;
+    $('podcast-options').classList.add('hidden');
+    $('podcast-focus').value = 'host';
     manualCompileMode = false;
     $('compile-mode').checked = false;
     updateMultilinkUi();
@@ -563,6 +574,7 @@ async function renderSession() {
   err.textContent = msg || '';
 
   const g = $('gallery');
+  renderPodcastSummary(s);
   const playing = [...g.querySelectorAll('video')].some((v) => !v.paused);
   if (playing && !running) return; // jangan ganggu video yang sedang diputar
   g.innerHTML = '';
@@ -571,6 +583,24 @@ async function renderSession() {
     return;
   }
   for (const c of s.clips) g.append(clipCard(c, running));
+}
+
+function renderPodcastSummary(session) {
+  const box = $('podcast-summary');
+  let opts = {};
+  try { opts = JSON.parse(session.opts || '{}'); } catch { /* tolerate legacy sessions */ }
+  const points = Array.isArray(opts.podcast_analysis) ? opts.podcast_analysis : [];
+  box.classList.toggle('hidden', !opts.podcast_mode || !points.length);
+  box.innerHTML = '';
+  if (!opts.podcast_mode || !points.length) return;
+  box.append(el('h2', {}, 'Poin penting podcast'));
+  box.append(el('p', { class: 'hint' },
+    opts.podcast_focus === 'everyone' ? 'Rangkuman dari semua pembicara.' : 'Host-first · fokus pembicara bersifat perkiraan tanpa label speaker.'));
+  const list = el('ul', { class: 'podcast-points' });
+  points.forEach((point) => list.append(
+    el('li', {}, el('span', { class: 'podcast-time' }, fmtDur(point.s)), ` ${point.text}`),
+  ));
+  box.append(list);
 }
 
 function clipSegs(c) {

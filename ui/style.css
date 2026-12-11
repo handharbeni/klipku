@@ -105,6 +105,12 @@ html[data-theme="light"] {
 }
 
 * { box-sizing: border-box; }
+.podcast-options { margin: 10px 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.podcast-options select { margin-top: 6px; }
+.podcast-summary { margin: 0 0 16px; }
+.podcast-points { margin: 10px 0 0; padding-left: 22px; }
+.podcast-points li { margin: 7px 0; }
+.podcast-time { color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
 body {
   margin: 0;
   background: var(--bg);

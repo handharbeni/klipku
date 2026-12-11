@@ -71,6 +71,18 @@ def test_fixed_count_mode_keeps_requested_limit():
     assert len(_detect(clip_count=2)) == 2
 
 
+def test_podcast_mode_adds_speaker_focus_to_clip_selection():
+    with patch.object(detect, "chat", return_value=_response()) as chat:
+        detect.detect(
+            _transcript(), 100, 1, "30", "groq", "test-model", "test-key",
+            job=None, emit=lambda *_args, **_kwargs: None,
+            podcast_mode=True, podcast_focus="everyone",
+        )
+
+    assert "MODE PODCAST" in chat.call_args.args[3]
+    assert "semua pembicara secara seimbang" in chat.call_args.args[3]
+
+
 def test_object_tracking_keeps_only_the_best_clip_for_each_product():
     with patch.object(detect, "chat", return_value=_product_response()) as chat:
         clips = detect.detect(

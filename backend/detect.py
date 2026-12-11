@@ -345,7 +345,8 @@ def _brief_text(prompt, include_brief, exclude_brief):
 
 def detect(transcript, total_dur, clip_count, clip_duration, provider, model, key, job, emit,
            heatmap=None, prompt=None, compile_mode=False, include_brief=None, exclude_brief=None,
-           clip_mode="count", product_hint=None, object_tracking=False):
+           clip_mode="count", product_hint=None, object_tracking=False,
+           podcast_mode=False, podcast_focus="host"):
     if not key:
         raise RuntimeError(f"API key {PROVIDERS[provider]['label']} belum diisi. Buka Pengaturan.")
     units = build_units(transcript["words"])
@@ -356,7 +357,16 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
     include_brief = (include_brief or "").strip()[:10000]
     exclude_brief = (exclude_brief or "").strip()[:10000]
     product_hint = (product_hint or "").strip()[:1000]
+    if podcast_focus not in ("host", "everyone"):
+        raise ValueError("Fokus pembicara podcast tidak dikenal")
+    if podcast_mode:
+        from podcast import FOCUS_INSTRUCTIONS
     if compile_mode:
+        if podcast_mode:
+            include_brief = (
+                f"{include_brief}\n{FOCUS_INSTRUCTIONS[podcast_focus]}".strip()
+                if include_brief else FOCUS_INSTRUCTIONS[podcast_focus]
+            )
         return _detect_compile(units, wins, total_dur, clip_duration, provider, model, key, job, emit,
                                heatmap, prompt, include_brief, exclude_brief)
 
@@ -368,6 +378,13 @@ def detect(transcript, total_dur, clip_count, clip_duration, provider, model, ke
     lo, hi = DURATIONS.get(clip_duration, DURATIONS["30-60"])
     per_win = max(2, math.ceil(clip_count * 1.5 / len(wins)) + 1)
     sys_prompt = SYSTEM
+    if podcast_mode:
+        sys_prompt += (
+            "\n\nMODE PODCAST: pilih momen yang utuh dan bermakna, seperti gagasan utama, "
+            "penjelasan yang jelas, saran praktis, cerita, perbedaan pendapat yang substantif, "
+            "atau kesimpulan. Hindari basa-basi dan pengulangan. "
+            f"{FOCUS_INSTRUCTIONS[podcast_focus]}"
+        )
     if object_tracking:
         sys_prompt += (
             "\n\nMODE PRODUCT TRACKING: untuk setiap klip yang membahas produk, tambahkan field "

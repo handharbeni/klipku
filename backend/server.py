@@ -752,6 +752,8 @@ class SessionIn(BaseModel):
     exclude_brief: str | None = None
     promo_text: str | None = None
     compile_mode: bool = False
+    podcast_mode: bool = False
+    podcast_focus: Literal["host", "everyone"] = "host"
 
 
 class DuplicateCheckIn(BaseModel):
@@ -856,6 +858,8 @@ def create_session(body: SessionIn):
         )
     if not sources or len(sources) > 10:
         raise HTTPException(400, "Jumlah sumber video harus 1 sampai 10")
+    if body.podcast_mode and len(sources) != 1:
+        raise HTTPException(400, "Mode podcast hanya mendukung satu sumber video per sesi")
     for source in sources:
         if bool(source.url) == bool(source.file_path):
             raise HTTPException(400, "Setiap sumber harus berisi satu link atau satu file lokal")

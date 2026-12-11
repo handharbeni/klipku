@@ -180,6 +180,8 @@ def create_session(params: dict) -> dict:
         "prompt": (params.get("prompt") or "").strip()[:300],
         "include_brief": (params.get("include_brief") or "").strip()[:10000],
         "exclude_brief": (params.get("exclude_brief") or "").strip()[:10000],
+        "podcast_mode": bool(params.get("podcast_mode")),
+        "podcast_focus": params.get("podcast_focus") if params.get("podcast_focus") in ("host", "everyone") else "host",
         "promo_text": (params.get("promo_text") or "").strip()[:1000],
         "compile_mode": 1 if (params.get("compile_mode") or len(raw_urls) > 1) else 0,
         "clip_mode": clip_mode,
@@ -590,6 +592,14 @@ def _run_pipeline(sid, opts, job: Job):
 
     # 3. detect
     _stage(sid, "detect")
+    if opts.get("podcast_mode"):
+        from podcast import analyze as analyze_podcast
+        analysis = analyze_podcast(
+            tr, s["provider"], s["model"], keys.get(s["provider"]), job,
+            focus=opts.get("podcast_focus", "host"), emit=ev,
+        )
+        opts["podcast_analysis"] = analysis
+        db.update("sessions", sid, {"opts": json.dumps(opts, ensure_ascii=False)})
     prompt = (opts.get("prompt") or "").strip()
     include_brief = (opts.get("include_brief") or "").strip()
     exclude_brief = (opts.get("exclude_brief") or "").strip()
@@ -602,7 +612,9 @@ def _run_pipeline(sid, opts, job: Job):
                    heatmap=heatmap, prompt=prompt, compile_mode=compile_mode,
                    include_brief=include_brief, exclude_brief=exclude_brief,
                    clip_mode=opts.get("clip_mode", "count"), product_hint=opts.get("promo_text", ""),
-                   object_tracking=bool(opts.get("object_tracking")))
+                   object_tracking=bool(opts.get("object_tracking")),
+                   podcast_mode=bool(opts.get("podcast_mode")),
+                   podcast_focus=opts.get("podcast_focus", "host"))
     db.exec_("DELETE FROM clips WHERE session_id=?", (sid,))
     for rank, c in enumerate(found, 1):
         db.exec_(

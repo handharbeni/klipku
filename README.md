@@ -61,6 +61,7 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 - **Satu atau Banyak Sumber Video** — Tempel beberapa link (satu per baris), pilih beberapa file lokal, atau campur keduanya. Klipku mencari momen terbaik dari tiap sumber lalu merangkainya menjadi satu klip.
 - **AI + Heatmap Most Replayed YouTube** — Menggabungkan data grafik *Most Replayed* YouTube dengan analisis AI untuk menemukan momen paling ramai & utuh, lengkap dengan skor **Hook · Flow · Value** dan judul hook gaya AIDA.
 - **Brief AI & Mode Kompilasi** — Jelaskan hal yang perlu dicari dan hal yang harus dihindari dalam brief panjang. Untuk satu video, aktifkan **Gabung jadi 1 klip (Kompilasi)** untuk menjahit momen yang cocok; dengan beberapa sumber, momen terbaik tiap video otomatis digabung menjadi satu klip.
+- **Analisis Podcast** — Ambil poin penting bertimestamp dan pilih klip bermakna dengan fokus host-first atau semua pembicara. Fokus host bersifat perkiraan karena transkrip belum memisahkan pembicara; gunakan satu sumber per sesi.
 - **Pilihan Jumlah Klip Fleksibel** — Pilih 1–10 klip, **0** untuk membuat klip terpisah dari semua poin penting dan produk yang dibahas, atau **-** untuk hanya membuat satu klip dengan potensi viral tertinggi.
 - **Mode Hook 5 Detik di Depan** — Taruh 5 detik momen paling klimaks/viral di awal klip, lalu otomatis sambung ke momen sebelumnya (mis. 5 dtk momen heboh + 25 dtk cerita sebelum kejadian) supaya penonton langsung berhenti scroll.
 - **Perpanjang / Pangkas Durasi di Editor (Semua Mode)** — Merasa potongan AI kurang panjang atau terlalu cepat selesai? Di Editor kamu bisa langsung tambah/kurangi awal & akhir klip (`±2s`, `±5s`, `±10s`, atau dari posisi video), atau atur tiap potongan kompilasi dengan subtitle & preview yang otomatis ikut sinkron.
@@ -144,7 +145,7 @@ Buka menu **Pengaturan → AI & Transkrip** di dalam Klipku:
 3. Klik **Buat klip** dan tunggu progresnya selesai.
 4. Setelah jadi, kamu bisa klik **Edit** di kartu klip mana saja untuk memperpanjang/pangkas durasi, atur potongan kompilasi, edit teks caption, ganti judul hook dengan AI, atau atur **Crop Manual** untuk Gaming, lalu klik **Simpan & render**.
 1. Tempel 1 atau beberapa link YouTube/TikTok/Instagram **atau** tarik file video dari laptop ke halaman **Buat klip**.
-2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, opsional **Terjemah subtitle**, dan **Fokus momen AI**.
+2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, opsional **Terjemah subtitle**, dan **Fokus momen AI**. Untuk episode podcast satu sumber, aktifkan **Analisis podcast** untuk melihat poin penting bertimestamp dan memilih fokus host atau semua pembicara.
 3. Klik **Buat klip →** dan tunggu progresnya selesai.
 4. Setelah jadi, klik **Edit** di kartu klip mana saja untuk masuk **Editor Studio 4-Tab** (*Framing · Caption & Terjemah · Durasi & Hook · Ekspor Multi-Format*), lalu klik **Simpan & render**.
 
