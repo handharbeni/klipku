@@ -18,10 +18,14 @@ DEFAULT_STYLE = {
 }
 
 
-def ass_color(hex_):
+def ass_color(hex_, alpha="00"):
     h = hex_.lstrip("#")
     r, g, b = h[0:2], h[2:4], h[4:6]
-    return f"&H00{b}{g}{r}".upper()
+    return f"&H{alpha}{b}{g}{r}".upper()
+
+
+def is_editorial(st):
+    return st.get("id") == "builtin-editorial-lime" or st.get("font_family") == "Playfair Display"
 
 
 def ass_time(t):
@@ -68,6 +72,7 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
         scale = height / 1080 * 0.75
     size = max(18, round(st["font_size"] * scale))
     outline = max(1, round(st["outline_px"] * scale))
+    editorial = is_editorial(st)
 
     def y_at(t):
         yy = None
@@ -82,7 +87,11 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
     segs = list(segments) if segments else [(clip_start, clip_end)]
     total_dur = sum(max(0.0, e - s) for s, e in segs)
 
-    if st.get("box"):
+    if editorial:
+        # Gaya Editorial Duo: 2 layer (layer 0 = soft neon glow, layer 1 = teks tajam tanpa blur)
+        cap_style = (f"Style: Cap,Poppins SemiBold,{size},{base},{base},&H00000000,"
+                     "&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,40,40,0,1\n")
+    elif st.get("box"):
         # BorderStyle 3 = kotak solid; libass memakai OutlineColour sebagai warna kotak
         cap_style = (f"Style: Cap,{st['font_family']},{size},{base},{base},{ass_color(st['outline_color'])},"
                      f"&H00000000,{-1 if st['bold'] else 0},0,0,0,100,100,0,0,3,{outline},0,5,40,40,0,1\n")
@@ -115,14 +124,14 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
     lines = []
     if title and title.strip():
         dur = min(3.0, total_dur)
-        lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(dur)},Title,,0,0,0,,"
+        lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time(dur)},Title,,0,0,0,,"
                      f"{{\\pos({width // 2},{round(height * title_y)})\\fad(150,250)\\q0}}{clean(title.strip())}")
     if watermark_text:
         m = round(width * 0.03)
         an = {"tl": 7, "tr": 9, "bl": 1, "br": 3}.get(watermark_pos, 9)
         x = m if an in (7, 1) else width - m
         y = m if an in (7, 9) else height - m
-        lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time(total_dur + 1)},WM,,0,0,0,,"
+        lines.append(f"Dialogue: 3,{ass_time(0)},{ass_time(total_dur + 1)},WM,,0,0,0,,"
                      f"{{\\an{an}\\pos({x},{y})}}{clean(watermark_text)}")
     if promo_text and promo_text.strip():
         promo = "\\N".join(clean(line.strip()) for line in promo_text.splitlines() if line.strip())
@@ -130,6 +139,13 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
     if subtitles:
         offset = 0.0
         max_w = max(1, int(st["words_per_line"] or 3))
+        hi_sz = max(24, round(size * 1.78))
+        glow_bord = max(2, round(7 * scale))
+        glow_blur = max(4, round(11 * scale))
+        lead_bord = max(2, round(max(2.5, float(st["outline_px"])) * scale))
+        lead_blur = max(2, round(5 * scale))
+        hi_glow_c = ass_color(st["highlight_color"], "72")
+        lead_glow_c = ass_color(st["outline_color"], "55")
         for seg_s, seg_e in segs:
             seg_dur = max(0.0, seg_e - seg_s)
             sel = []
@@ -150,16 +166,46 @@ def build_ass(words, clip_start, clip_end, width, height, style=None, overrides=
                 g_end = g[-1]["e"]
                 nxt_start = groups[gi + 1][0]["s"] if gi + 1 < len(groups) else seg_end_out
                 hold = min(nxt_start, g_end + 0.4, seg_end_out)
+                emp_idx = len(g) - 1
                 for wi, w in enumerate(g):
                     s = w["s"]
                     e = g[wi + 1]["s"] if wi + 1 < len(g) else hold
                     if e <= s:
                         continue
-                    parts = []
-                    for k, x in enumerate(g):
-                        txt = clean(x["t"].upper() if st["uppercase"] else x["t"])
-                        parts.append(f"{{\\c{hi}}}{txt}{{\\c{base}}}" if k == wi else txt)
-                    text = " ".join(parts)
-                    lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{{\\pos({width // 2},{y_at(s)})}}{text}")
+                    if editorial:
+                        pos = f"{{\\pos({width // 2},{y_at(s)})}}"
+                        glow_parts, fill_parts = [], []
+                        for k in range(wi + 1):
+                            x = g[k]
+                            txt = clean(x["t"].upper() if st["uppercase"] else x["t"])
+                            if k == emp_idx:
+                                fade_g = "\\3a&HFF&\\t(0,120,\\3a&H72&)"
+                                fade_f = "\\1a&HFF&\\t(0,120,\\1a&H00&)"
+                                glow_parts.append(
+                                    f"{{\\fnPlayfair Display\\i1\\b0\\fs{hi_sz}\\1a&HFF&\\3c{hi_glow_c}"
+                                    f"\\bord{glow_bord}\\blur{glow_blur}\\shad0{fade_g}}}{txt}"
+                                )
+                                fill_parts.append(
+                                    f"{{\\fnPlayfair Display\\i1\\b0\\fs{hi_sz}\\1c{hi}"
+                                    f"\\bord0\\blur0\\shad0{fade_f}}}{txt}"
+                                )
+                            else:
+                                glow_parts.append(
+                                    f"{{\\fnPoppins SemiBold\\i0\\b0\\fs{size}\\1a&HFF&\\3c{lead_glow_c}"
+                                    f"\\3a&H55&\\bord{lead_bord}\\blur{lead_blur}\\shad0}}{txt}"
+                                )
+                                fill_parts.append(
+                                    f"{{\\fnPoppins SemiBold\\i0\\b0\\fs{size}\\1c{base}"
+                                    f"\\1a&H00&\\bord0\\blur0\\shad0}}{txt}"
+                                )
+                        lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{pos}{' '.join(glow_parts)}")
+                        lines.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{pos}{' '.join(fill_parts)}")
+                    else:
+                        parts = []
+                        for k, x in enumerate(g):
+                            txt = clean(x["t"].upper() if st["uppercase"] else x["t"])
+                            parts.append(f"{{\\c{hi}}}{txt}{{\\c{base}}}" if k == wi else txt)
+                        text = " ".join(parts)
+                        lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{{\\pos({width // 2},{y_at(s)})}}{text}")
             offset = seg_end_out
     return head + "\n".join(lines) + "\n"

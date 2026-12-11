@@ -1567,7 +1567,11 @@ let FONTS = [];
 const FONT_FILE = {
   'Poppins ExtraBold': 'Poppins-ExtraBold.ttf', 'Poppins SemiBold': 'Poppins-SemiBold.ttf',
   Anton: 'Anton-Regular.ttf', 'Bebas Neue': 'BebasNeue-Regular.ttf', 'Archivo Black': 'ArchivoBlack-Regular.ttf',
+  'Playfair Display': 'PlayfairDisplay-Italic.ttf',
 };
+function isEditorialStyle(st) {
+  return !!(st && (st.id === 'builtin-editorial-lime' || st.font_family === 'Playfair Display'));
+}
 const loadedFonts = new Set();
 function ensureFont(family) {
   if (loadedFonts.has(family) || !FONT_FILE[family]) return;
@@ -1583,6 +1587,7 @@ async function loadStyles() {
     FONTS = r.fonts;
     STYLES.forEach((x) => ensureFont(x.font_family));
     ensureFont('Poppins ExtraBold');
+    ensureFont('Poppins SemiBold');
     if (!createStyleId || !STYLES.some((x) => x.id === createStyleId)) createStyleId = r.default;
     renderCreatePresets();
   } catch { /* belum siap */ }
@@ -2814,20 +2819,51 @@ function drawOverlay() {
       let active = 0;
       for (let k = 0; k < g.length; k++) if (t >= g[k].s) active = k;
       const line = el('span');
-      g.forEach((w, k) => {
-        const txt = st.uppercase ? w.t.toUpperCase() : w.t;
-        line.append(el('span', { style: `color:${k === active ? st.highlight_color : st.color}` }, txt), k < g.length - 1 ? ' ' : '');
-      });
-      Object.assign(line.style, {
-        fontFamily: `"${st.font_family}"`, fontSize: `${px}px`, fontWeight: st.bold ? '700' : '400',
-        color: st.color,
-      });
-      const o = Math.max(0, st.outline_px * (land ? 0.75 * H / 1080 : H / 1920));
-      if (st.box) {
-        Object.assign(line.style, { background: st.outline_color, padding: `${o * 0.6}px ${o}px`, boxDecorationBreak: 'clone' });
-      } else if (o > 0) {
-        line.style.webkitTextStroke = `${o * 2}px ${st.outline_color}`;
-        line.style.paintOrder = 'stroke fill';
+      if (isEditorialStyle(st)) {
+        const empIdx = g.length - 1;
+        const glowPx = Math.max(4, px * 0.28);
+        line.style.lineHeight = '1.05';
+        for (let k = 0; k <= active; k++) {
+          const w = g[k];
+          const txt = st.uppercase ? w.t.toUpperCase() : w.t;
+          const sp = el('span', {}, txt);
+          if (k === empIdx) {
+            Object.assign(sp.style, {
+              fontFamily: '"Playfair Display", Georgia, serif',
+              fontStyle: 'italic',
+              fontWeight: '500',
+              fontSize: `${px * 1.75}px`,
+              color: st.highlight_color,
+              textShadow: `0 0 ${glowPx}px ${st.highlight_color}bb, 0 0 ${glowPx * 2}px ${st.highlight_color}66`,
+            });
+          } else {
+            Object.assign(sp.style, {
+              fontFamily: '"Poppins SemiBold", sans-serif',
+              fontStyle: 'normal',
+              fontWeight: '600',
+              fontSize: `${px}px`,
+              color: st.color,
+              textShadow: `0 2px ${Math.max(4, px * 0.2)}px ${st.outline_color}cc`,
+            });
+          }
+          line.append(sp, k < active ? ' ' : '');
+        }
+      } else {
+        g.forEach((w, k) => {
+          const txt = st.uppercase ? w.t.toUpperCase() : w.t;
+          line.append(el('span', { style: `color:${k === active ? st.highlight_color : st.color}` }, txt), k < g.length - 1 ? ' ' : '');
+        });
+        Object.assign(line.style, {
+          fontFamily: `"${st.font_family}"`, fontSize: `${px}px`, fontWeight: st.bold ? '700' : '400',
+          color: st.color,
+        });
+        const o = Math.max(0, st.outline_px * (land ? 0.75 * H / 1080 : H / 1920));
+        if (st.box) {
+          Object.assign(line.style, { background: st.outline_color, padding: `${o * 0.6}px ${o}px`, boxDecorationBreak: 'clone' });
+        } else if (o > 0) {
+          line.style.webkitTextStroke = `${o * 2}px ${st.outline_color}`;
+          line.style.paintOrder = 'stroke fill';
+        }
       }
       cap.append(line);
       break;
@@ -2975,10 +3011,21 @@ $('ed-tr-btn').onclick = async () => {
 };
 
 function presetButton(st, on, onPick) {
-  const sample = el('span', {}, st.uppercase ? 'KATA ' : 'Kata ', el('span', { style: `color:${st.highlight_color}` }, st.uppercase ? 'AKTIF' : 'aktif'));
-  Object.assign(sample.style, { fontFamily: `"${st.font_family}"`, fontSize: '17px', color: st.color });
-  if (st.box) Object.assign(sample.style, { background: st.outline_color, padding: '2px 6px' });
-  else { sample.style.webkitTextStroke = `3px ${st.outline_color}`; sample.style.paintOrder = 'stroke fill'; }
+  let sample;
+  if (isEditorialStyle(st)) {
+    const w1 = el('span', {
+      style: `font-family:"Poppins SemiBold",sans-serif;font-size:13px;font-weight:600;color:${st.color};text-shadow:0 1px 4px rgba(0,0,0,0.85)`,
+    }, st.uppercase ? 'KATA ' : 'kata ');
+    const w2 = el('span', {
+      style: `font-family:"Playfair Display",Georgia,serif;font-style:italic;font-size:22px;font-weight:500;color:${st.highlight_color};text-shadow:0 0 8px ${st.highlight_color}bb,0 0 14px ${st.highlight_color}55`,
+    }, st.uppercase ? 'AKTIF' : 'aktif');
+    sample = el('span', { style: 'line-height:1' }, w1, w2);
+  } else {
+    sample = el('span', {}, st.uppercase ? 'KATA ' : 'Kata ', el('span', { style: `color:${st.highlight_color}` }, st.uppercase ? 'AKTIF' : 'aktif'));
+    Object.assign(sample.style, { fontFamily: `"${st.font_family}"`, fontSize: '17px', color: st.color });
+    if (st.box) Object.assign(sample.style, { background: st.outline_color, padding: '2px 6px' });
+    else { sample.style.webkitTextStroke = `3px ${st.outline_color}`; sample.style.paintOrder = 'stroke fill'; }
+  }
   return el('button', { class: on ? 'on' : '', role: 'radio', 'aria-checked': String(on), onclick: onPick },
     sample, el('span', { class: 'nm' }, st.name));
 }

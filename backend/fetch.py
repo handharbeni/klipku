@@ -123,10 +123,10 @@ def _friendly_download_error(raw: str, cookies_mode: str, cookies_browser: str) 
                  "Alternatif: matikan VPN/WARP atau unduh video manual lalu pilih file."
         )
         return "YouTube meminta verifikasi login untuk mengunduh dari jaringan ini." + extra
-    if "sign in to confirm your age" in low or "login required" in low:
+    if any(k in low for k in ("sign in to confirm your age", "age-restricted", "age restricted", "confirm your age", "login required")):
         return (
-            "Video ini memerlukan akun YouTube yang login (batas usia / khusus anggota). "
-            "Atur Cookies YouTube di Pengaturan lalu klik Coba lagi."
+            "Video ini dibatasi usia (18+) atau memerlukan akun YouTube yang login. "
+            "Buka Pengaturan → Cookies YouTube (unggah cookies.txt dari akun YouTube yang sudah login), lalu klik Coba lagi."
         )
     return f"Download gagal: {msg[:400]}"
 

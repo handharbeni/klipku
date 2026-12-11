@@ -43,7 +43,7 @@ from variants import Format, Resolution, router as export_router  # noqa: E402
 from config import COOKIES_FILE, DENO, FFMPEG, GITHUB_REPO, PROVIDERS, SHELL_VERSION, TOKEN, YUNET  # noqa: E402
 from server_util import first_line, run  # noqa: E402
 
-VERSION = "2.1.4"
+VERSION = "2.2.0"
 app = FastAPI(title="Klipku backend", version=VERSION)
 app.include_router(export_router)
 app.add_middleware(
@@ -1877,7 +1877,10 @@ def delete_style(sid: str):
 def font_file(name: str):
     if name not in styles.FONT_FILES.values():
         raise HTTPException(404, "font tidak ada")
-    return FileResponse(config.FONTS / name, media_type="font/ttf")
+    p = config.font_file_path(name)
+    if not p:
+        raise HTTPException(404, "file font tidak ditemukan")
+    return FileResponse(p, media_type="font/ttf")
 
 
 @app.get("/sessions/{sid}/source")

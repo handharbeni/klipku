@@ -1,5 +1,6 @@
 """Path dan konstanta bersama. Semua nilai datang dari env yang di-set Electron."""
 import os
+import shutil
 from pathlib import Path
 
 EXE = ".exe" if os.name == "nt" else ""
@@ -15,9 +16,38 @@ FFPROBE = BIN / f"ffprobe{EXE}"
 DENO = BIN / f"deno{EXE}"
 YUNET = ENGINE / "models" / "face_detection_yunet_2023mar.onnx"
 FONTS = ENGINE / "fonts"
+UI_FONTS = Path(__file__).resolve().parent.parent / "ui" / "assets" / "fonts"
 DB_PATH = DATA / "klipku.db"
 COOKIES_FILE = DATA / "cookies.txt"
 SCHEMA = Path(__file__).resolve().parent / "schema.sql"
+
+
+def font_file_path(filename: str) -> Path | None:
+    """Cari file font di folder patch UI dulu, lalu folder engine/fonts."""
+    for folder in (UI_FONTS, FONTS):
+        p = folder / filename
+        if p.is_file():
+            return p
+    return None
+
+
+def merged_fonts_dir() -> Path:
+    """Gabungkan font bawaan engine/fonts + font hot-patch ui/assets/fonts ke satu folder untuk libass."""
+    dest = DATA / "fonts"
+    dest.mkdir(parents=True, exist_ok=True)
+    for folder in (FONTS, UI_FONTS):
+        if not folder.is_dir():
+            continue
+        for src in folder.iterdir():
+            if not src.is_file() or src.suffix.lower() not in (".ttf", ".otf"):
+                continue
+            dst = dest / src.name
+            try:
+                if not dst.is_file() or dst.stat().st_size != src.stat().st_size:
+                    shutil.copy2(src, dst)
+            except OSError:
+                pass
+    return dest
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
 

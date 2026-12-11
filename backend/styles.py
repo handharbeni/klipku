@@ -23,6 +23,9 @@ BUILTIN = [
     {"id": "builtin-satu-kata", "name": "Satu Kata", "font_family": "Archivo Black", "font_size": 128,
      "color": "#FFFFFF", "highlight_color": "#FFD400", "outline_color": "#000000", "outline_px": 7,
      "bold": 0, "uppercase": 1, "box": 0, "words_per_line": 1, "position_y": 0.66},
+    {"id": "builtin-editorial-lime", "name": "Editorial Lime", "font_family": "Playfair Display", "font_size": 76,
+     "color": "#FFFFFF", "highlight_color": "#D4FF00", "outline_color": "#000000", "outline_px": 2,
+     "bold": 0, "uppercase": 0, "box": 0, "words_per_line": 2, "position_y": 0.60},
 ]
 
 FIELDS = ["name", "font_family", "font_size", "color", "highlight_color", "outline_color", "outline_px",
@@ -34,6 +37,7 @@ FONT_FILES = {
     "Anton": "Anton-Regular.ttf",
     "Bebas Neue": "BebasNeue-Regular.ttf",
     "Archivo Black": "ArchivoBlack-Regular.ttf",
+    "Playfair Display": "PlayfairDisplay-Italic.ttf",
 }
 
 
