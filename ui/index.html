@@ -95,7 +95,7 @@
           <button id="pick" class="ghost sm" type="button">Pilih file</button>
         </div>
         <div class="source-files" id="source-files"></div>
-        <p class="hint">Maksimal 10 sumber. Setiap video dicari momennya, lalu hasilnya digabung jadi satu klip.</p>
+        <p class="hint">Maksimal 10 sumber. Beberapa link bisa digabung jadi satu kompilasi atau diproses satu per satu dalam antrean.</p>
       </div>
     </div>
 
@@ -159,6 +159,7 @@
         <label class="lbl mt" for="promo-text">Label / caption produk atau tautan (opsional)</label>
         <textarea id="promo-text" rows="2" placeholder="Contoh: Nama produk · klipku.id/produk" aria-label="Label produk atau tautan"></textarea>
         <div class="row between mt-s wrap">
+          <label class="switch hidden" id="queue-urls-option" title="Buat satu sesi klip untuk tiap link dan proses berurutan, bukan kompilasi"><input id="queue-urls" type="checkbox"><span class="sw"></span>Antrekan tiap URL sebagai klip terpisah</label>
           <label class="switch" title="Untuk satu video, AI kumpulkan potongan yang cocok; beberapa sumber otomatis memilih momen terbaik tiap video"><input id="compile-mode" type="checkbox"><span class="sw"></span>Gabung jadi 1 klip (Kompilasi)</label>
           <span class="hint" id="compile-hint">Kosongkan untuk cari momen viral otomatis seperti biasa.</span>
         </div>

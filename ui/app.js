@@ -180,14 +180,18 @@ function parseUrlLines() {
 
 function updateMultilinkUi() {
   const links = parseUrlLines();
+  const multiUrl = links.length > 1 && filePaths.length === 0;
+  $('queue-urls-option').classList.toggle('hidden', !multiUrl);
+  if (!multiUrl) $('queue-urls').checked = false;
   const badge = $('multilink-badge');
   if (badge) {
-    const multi = links.length > 1 && filePaths.length === 0;
-    badge.classList.toggle('hidden', !multi);
-    if (multi) {
+    badge.classList.toggle('hidden', !multiUrl);
+    if (multiUrl) {
       badge.textContent = links.length > 10
         ? `⚠ ${links.length} link terdeteksi (maksimal 10 link per sesi)`
-        : `🔗 ${links.length} link terdeteksi · momen terbaik tiap video akan digabung otomatis jadi 1 klip`;
+        : $('queue-urls').checked
+          ? `🔗 ${links.length} link terdeteksi · tiap URL akan dibuat sebagai klip terpisah dalam antrean`
+          : `🔗 ${links.length} link terdeteksi · momen terbaik tiap video akan digabung otomatis jadi 1 klip`;
     }
   }
   updateMoreSummary();
@@ -287,32 +291,39 @@ function updateMoreSummary() {
   const multiSource = sourceList().length > 1;
   const links = parseUrlLines();
   const multi = links.length > 1 && filePaths.length === 0;
-  const compile = manualCompileMode || multiSource;
+  const queueUrls = $('queue-urls').checked && multi;
+  const compile = !queueUrls && (manualCompileMode || multiSource);
   $('compile-mode').checked = compile;
   $('compile-mode').disabled = multiSource || multi;
   $('count').disabled = compile;
   const countValue = $('count').value;
-  $('compile-hint').textContent = multiSource
-    ? 'Momen terbaik dari tiap sumber akan dijahit jadi 1 klip.'
-    : multi
-      ? `Multi-Link aktif (${links.length} video): momen terbaik tiap video digabung jadi 1 klip.`
-      : compile
-        ? 'Semua potongan yang cocok di seluruh video akan dijahit jadi 1 klip.'
-        : countValue === '0'
-          ? 'Buat klip terpisah untuk semua poin penting dan produk yang disebut.'
-          : countValue === '-'
-            ? 'Pilih satu klip dengan potensi viral tertinggi.'
-            : 'AI mencari momen viral sesuai jumlah klip yang dipilih.';
+  $('compile-hint').textContent = queueUrls
+    ? `Setiap URL dibuat sebagai klip terpisah dan diproses berurutan (${links.length} URL).`
+    : multiSource
+      ? 'Momen terbaik dari tiap sumber akan dijahit jadi 1 klip.'
+      : multi
+        ? `Multi-Link aktif (${links.length} video): momen terbaik tiap video digabung jadi 1 klip.`
+        : compile
+          ? 'Semua potongan yang cocok di seluruh video akan dijahit jadi 1 klip.'
+          : countValue === '0'
+            ? 'Buat klip terpisah untuk semua poin penting dan produk yang disebut.'
+            : countValue === '-'
+              ? 'Pilih satu klip dengan potensi viral tertinggi.'
+              : 'AI mencari momen viral sesuai jumlah klip yang dipilih.';
   const countSummary = countValue === '0' ? 'semua momen' : countValue === '-' ? '1 klip viral tertinggi' : `${countValue} klip`;
   const lang = $('lang').value;
   const langTxt = lang === 'id' ? ' · Indonesia' : lang === 'en' ? ' · Inggris' : '';
-  $('more-sum').textContent = `Durasi ${label} · ${multi ? `${links.length} link → 1 klip` : compile ? '1 klip kompilasi' : countSummary} · ${$('res').selectedOptions[0].textContent}${langTxt}`;
+  const sourceSummary = queueUrls
+    ? `${links.length} URL → antrean klip terpisah`
+    : multi ? `${links.length} link → 1 klip` : compile ? '1 klip kompilasi' : countSummary;
+  $('more-sum').textContent = `Durasi ${label} · ${sourceSummary} · ${$('res').selectedOptions[0].textContent}${langTxt}`;
 }
 ['count', 'res', 'lang'].forEach((id) => $(id).addEventListener('change', updateMoreSummary));
 $('compile-mode').addEventListener('change', () => {
   manualCompileMode = $('compile-mode').checked;
   updateMoreSummary();
 });
+$('queue-urls').addEventListener('change', updateMultilinkUi);
 $('podcast-mode').addEventListener('change', () => {
   $('podcast-options').classList.toggle('hidden', !$('podcast-mode').checked);
 });
@@ -400,6 +411,7 @@ $('run').onclick = async () => {
   if (!nicheId) return toast('Pilih niche sebelum membuat video.', true);
   submitting = true;
   $('run').disabled = true;
+  const createdSessions = [];
   try {
     const { duplicates } = await api('/sessions/check-duplicates', { method: 'POST', body: { sources } });
     if (duplicates.length) {
@@ -413,33 +425,55 @@ $('run').onclick = async () => {
       if (duplicates.length > details.length) details.push(`• dan ${duplicates.length - details.length} sumber lainnya`);
       if (!confirm(`Sebagian sumber ini sudah pernah dibuatkan klip. Tetap lanjut membuat klip baru?\n\n${details.join('\n')}`)) return;
     }
-    const compile = manualCompileMode || sources.length > 1;
+    const queueUrls = $('queue-urls').checked
+      && sources.length > 1
+      && sources.every((source) => source.url && !source.file_path);
+    const compile = !queueUrls && (manualCompileMode || sources.length > 1);
     const countValue = $('count').value;
-    const s = await api('/sessions', {
-      method: 'POST',
-      body: {
-        niche_id: nicheId,
-        sources,
-        clip_count: compile ? 1 : countValue === '-' ? '-' : Number(countValue),
-        clip_duration: durChoice.get(),
-        format: fmtChoice.get(),
-        resolution: $('res').value,
-        language: $('lang').value || null,
-        subtitle_on: $('subs').checked,
-        gaming_split: Number($('split').value) / 100,
-        caption_style_id: createStyleId,
-        title_overlay: $('title-ov').checked,
-        hook_clip_on: $('hook-clip').checked,
-        face_tracking: $('smart-face-tracking').checked,
-        object_tracking: $('smart-object-tracking').checked,
-        include_brief: $('brief-include').value.trim() || null,
-        exclude_brief: $('brief-exclude').value.trim() || null,
-        promo_text: $('promo-text').value.trim() || null,
-        compile_mode: compile,
-        podcast_mode: $('podcast-mode').checked,
-        podcast_focus: $('podcast-focus').value,
-      },
-    });
+    const commonBody = {
+      niche_id: nicheId,
+      clip_duration: durChoice.get(),
+      format: fmtChoice.get(),
+      resolution: $('res').value,
+      language: $('lang').value || null,
+      subtitle_on: $('subs').checked,
+      gaming_split: Number($('split').value) / 100,
+      caption_style_id: createStyleId,
+      title_overlay: $('title-ov').checked,
+      hook_clip_on: $('hook-clip').checked,
+      face_tracking: $('smart-face-tracking').checked,
+      object_tracking: $('smart-object-tracking').checked,
+      include_brief: $('brief-include').value.trim() || null,
+      exclude_brief: $('brief-exclude').value.trim() || null,
+      promo_text: $('promo-text').value.trim() || null,
+      podcast_mode: $('podcast-mode').checked,
+      podcast_focus: $('podcast-focus').value,
+    };
+    if (queueUrls) {
+      for (const source of sources) {
+        const session = await api('/sessions', {
+          method: 'POST',
+          body: {
+            ...commonBody,
+            sources: [source],
+            clip_count: countValue === '-' ? '-' : Number(countValue),
+            compile_mode: false,
+          },
+        });
+        createdSessions.push(session);
+      }
+    } else {
+      const session = await api('/sessions', {
+        method: 'POST',
+        body: {
+          ...commonBody,
+          sources,
+          clip_count: compile ? 1 : countValue === '-' ? '-' : Number(countValue),
+          compile_mode: compile,
+        },
+      });
+      createdSessions.push(session);
+    }
     $('url').value = '';
     $('brief-include').value = '';
     $('brief-exclude').value = '';
@@ -447,14 +481,20 @@ $('run').onclick = async () => {
     $('podcast-mode').checked = false;
     $('podcast-options').classList.add('hidden');
     $('podcast-focus').value = 'host';
+    $('queue-urls').checked = false;
     manualCompileMode = false;
     $('compile-mode').checked = false;
     updateMultilinkUi();
     setFiles([]);
-    openSession(s.id);
+    openSession(createdSessions[0].id);
     pollActive();
+    if (queueUrls) toast(`${createdSessions.length} URL masuk antrean klip terpisah.`);
   } catch (e) {
-    toast(e.message, true);
+    if (createdSessions.length) {
+      openSession(createdSessions[0].id);
+      pollActive();
+      toast(`${createdSessions.length} URL sudah masuk antrean; pengiriman berikutnya gagal: ${e.message}`, true);
+    } else toast(e.message, true);
   } finally {
     submitting = false;
     updateRunButton();

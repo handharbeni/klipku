@@ -58,7 +58,7 @@ Capek harus bayar langganan mahal tiap bulan atau kena watermark gede cuma buat 
 
 **Klipku** dirancang khusus buat kreator Indonesia (dan global) yang mau alur kerja **cepat, lokal, dan gratis**:
 
-- **Satu atau Banyak Sumber Video** — Tempel beberapa link (satu per baris), pilih beberapa file lokal, atau campur keduanya. Klipku mencari momen terbaik dari tiap sumber lalu merangkainya menjadi satu klip.
+- **Satu atau Banyak Sumber Video** — Tempel beberapa link (satu per baris), pilih beberapa file lokal, atau campur keduanya. Beberapa link dapat digabung menjadi kompilasi seperti biasa, atau dimasukkan ke antrean sebagai sesi klip terpisah yang diproses berurutan.
 - **AI + Heatmap Most Replayed YouTube** — Menggabungkan data grafik *Most Replayed* YouTube dengan analisis AI untuk menemukan momen paling ramai & utuh, lengkap dengan skor **Hook · Flow · Value** dan judul hook gaya AIDA.
 - **Brief AI & Mode Kompilasi** — Jelaskan hal yang perlu dicari dan hal yang harus dihindari dalam brief panjang. Untuk satu video, aktifkan **Gabung jadi 1 klip (Kompilasi)** untuk menjahit momen yang cocok; dengan beberapa sumber, momen terbaik tiap video otomatis digabung menjadi satu klip.
 - **Analisis Podcast** — Ambil poin penting bertimestamp dan pilih klip bermakna dengan fokus host-first atau semua pembicara. Fokus host bersifat perkiraan karena transkrip belum memisahkan pembicara; gunakan satu sumber per sesi.
@@ -145,7 +145,7 @@ Buka menu **Pengaturan → AI & Transkrip** di dalam Klipku:
 3. Klik **Buat klip** dan tunggu progresnya selesai.
 4. Setelah jadi, kamu bisa klik **Edit** di kartu klip mana saja untuk memperpanjang/pangkas durasi, atur potongan kompilasi, edit teks caption, ganti judul hook dengan AI, atau atur **Crop Manual** untuk Gaming, lalu klik **Simpan & render**.
 1. Tempel 1 atau beberapa link YouTube/TikTok/Instagram **atau** tarik file video dari laptop ke halaman **Buat klip**.
-2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, opsional **Terjemah subtitle**, dan **Fokus momen AI**. Untuk episode podcast satu sumber, aktifkan **Analisis podcast** untuk melihat poin penting bertimestamp dan memilih fokus host atau semua pembicara.
+2. Pilih **Format** (`Face 9:16`, `Gaming`, dll.), **Gaya Caption**, opsional **Terjemah subtitle**, dan **Fokus momen AI**. Untuk beberapa link, pilih kompilasi seperti biasa atau centang **Antrekan tiap URL sebagai klip terpisah** agar setiap video diproses berurutan. Untuk episode podcast satu sumber, aktifkan **Analisis podcast** untuk melihat poin penting bertimestamp dan memilih fokus host atau semua pembicara.
 3. Klik **Buat klip →** dan tunggu progresnya selesai.
 4. Setelah jadi, klik **Edit** di kartu klip mana saja untuk masuk **Editor Studio 4-Tab** (*Framing · Caption & Terjemah · Durasi & Hook · Ekspor Multi-Format*), lalu klik **Simpan & render**.
 
